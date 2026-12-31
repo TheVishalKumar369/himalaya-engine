@@ -20,9 +20,14 @@ blood check
 blood build nepal_viewer.main -o build/nepal_viewer
 blood build hgt_query.main -o build/hgt_query
 blood build hello_terrain.main -o build/hello_terrain
+blood build terrain_info.main -o build/terrain_info
 
 # Run synthetic demo (no datasets needed)
 ./build/hello_terrain
+
+# Headless terrain inspection (no window needed)
+./build/terrain_info datasets/nepal/annapurna_512_u16.json
+./build/terrain_info datasets/nepal/annapurna_512_u16.json --query 28.45 83.85
 
 # Run Nepal viewer (needs datasets — ./scripts/download_terrain.sh)
 ./build/nepal_viewer
@@ -54,6 +59,7 @@ himalaya-engine/
         nepal_viewer/       # Interactive viewer (requires datasets)
         hgt_query/          # Headless elevation query tool
         hello_terrain/      # Synthetic offline demo (no datasets)
+        terrain_info/       # Headless terrain inspector (no window)
     tools/geospatial/       # Python processing scripts
     datasets/               # Terrain data and manifests
 ```
@@ -69,10 +75,10 @@ himalaya-engine/
 ## Blood Conventions
 
 - `namespace himalaya_engine` for engine modules
-- `namespace nepal_viewer` / `hello_terrain` / `hgt_query` for examples
+- `namespace nepal_viewer` / `hello_terrain` / `hgt_query` / `terrain_info` for examples
 - `move` for ownership transfer, `view` for borrows
 - `needs { raylib.Backend }` on GPU functions
-- `needs { std.sys.Fs }` for filesystem access (hgt.blood)
+- `needs { std.sys.Fs }` for filesystem access (hgt.blood, metadata.blood, terrain load functions)
 - `fails { ErrorType }` for functions that can fail — callers must handle
 - No trailing semicolons
 

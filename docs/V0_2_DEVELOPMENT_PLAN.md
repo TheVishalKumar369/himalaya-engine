@@ -1,7 +1,7 @@
 # HIMALAYA Engine v0.2.0 Development Plan
 
-**Status:** Planned (not started)
-**Prerequisite:** v0.1.0-alpha merged and tagged
+**Status:** Phase 2.1 COMPLETE — Phases 2.2+ planned
+**Prerequisite:** v0.1.0-alpha merged and tagged (done)
 
 ## Theme: Coordinate System Foundation + Headless Decoupling
 
@@ -22,8 +22,8 @@ v0.2.0 establishes the coordinate system depth needed for multi-tile streaming a
 
 | Issue | Impact | Fix |
 |---|---|---|
-| metadata.blood uses raylib for file I/O | Headless tools can't load metadata | Migrate to std.sys.Fs |
-| terrain.blood load functions use raylib I/O | Headless tools can't load terrain data | Migrate to std.sys.Fs |
+| ~~metadata.blood uses raylib for file I/O~~ | ~~Headless tools can't load metadata~~ | **DONE** — Migrated to std.sys.Fs |
+| ~~terrain.blood load functions use raylib I/O~~ | ~~Headless tools can't load terrain data~~ | **DONE** — Migrated to std.sys.Fs |
 | hgt_query hardcodes N28E083 tile | Example isn't reusable as a template | Parameterize tile path |
 | `METERS_PER_DEG_LAT` constant unused | Dead code after ellipsoidal migration | Remove |
 | `DEG_TO_RAD` duplicated across modules | Inconsistency | Consolidate into math.blood |
@@ -137,7 +137,7 @@ For regions larger than ~50km, f32 vertex positions lose sub-meter precision. Ne
 
 ## Implementation Order
 
-1. **Headless I/O decoupling** — prerequisite for clean testing
+1. **Headless I/O decoupling** — ~~prerequisite for clean testing~~ **DONE (Phase 2.1)**
 2. **Coordinate types and geodetic-ECEF conversion** — foundational
 3. **ENU conversion** — needed for camera-relative rendering
 4. **PROJ validation suite** — before proceeding further

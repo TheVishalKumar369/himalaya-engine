@@ -2,6 +2,25 @@
 
 All notable changes to HIMALAYA Engine are documented here.
 
+## [Unreleased] - v0.2.0 Phase 2.1: Headless File I/O
+
+### Added
+- Headless terrain loading: `load_dataset_metadata`, `load_source_terrain`, and `load_source_terrain_validated` use `std.sys.Fs` instead of `raylib.Backend`
+- `terrain_info` example (`examples/terrain_info/`): headless tool for loading and inspecting terrain data without a graphical window
+- GeoBounds accessor functions: `bounds_south`, `bounds_north`, `bounds_west`, `bounds_east`
+- Synthetic terrain generator (`scripts/gen_synthetic_terrain.py`) for testing without real datasets
+- Headless test suite (`test_headless_terrain.py`): 22 tests covering metadata loading, terrain loading, error handling, truncated data, missing masks, void handling, and headless execution
+- Verification suite expanded to 11 stages (106 Python tests, 16 parity readings, 4 builds)
+
+### Changed
+- `load_dataset_metadata` signature: `needs { raylib.Backend }` → `needs { std.sys.Fs }`
+- `load_source_terrain` signature: `needs { raylib.Backend }` → `needs { std.sys.Fs } fails { TerrainError }` (now properly rejects invalid data)
+- `load_source_terrain_validated` signature: `needs { raylib.Backend }` → `needs { std.sys.Fs }`
+- Removed `raylib.unload_file_data` calls — `std.sys.Fs.read` returns owned `Vec<u8>` with automatic cleanup
+
+### Fixed
+- `load_source_terrain` now rejects invalid/truncated heightmap files with explicit errors instead of logging warnings and continuing with corrupt data
+
 ## [Unreleased] - Pre-Alpha Stabilization
 
 ### Fixed

@@ -7,25 +7,48 @@ HIMALAYA Engine is a modular 3D geospatial engine. The engine library (`engine/`
 ## Module Dependency Graph
 
 ```
-nepal_viewer
+nepal_viewer (graphical)
     └── himalaya_engine
             ├── core.blood        (raylib)
             ├── math.blood        (std)
             ├── camera.blood      (raylib)
             ├── geospatial.blood  (std)
-            ├── terrain.blood     (raylib, geospatial, metadata)
+            ├── terrain.blood     load: std.sys.Fs | render: raylib
             ├── rendering.blood   (raylib, math)
             ├── hgt.blood         (std.sys.Fs — no raylib)
-            └── metadata.blood    (raylib, std.json, geospatial)
+            └── metadata.blood    (std.sys.Fs, std.json — no raylib)
 
-hello_terrain (synthetic offline demo)
+hello_terrain (synthetic graphical demo)
     └── himalaya_engine
-            ├── core, camera, terrain, rendering, math, geospatial
+            ├── core, camera, terrain (render), rendering, math, geospatial
+
+terrain_info (headless)
+    └── himalaya_engine
+            ├── metadata.blood    (std.sys.Fs)
+            ├── terrain.blood     load functions (std.sys.Fs)
+            └── geospatial.blood  (std)
 
 hgt_query (headless)
     └── himalaya_engine
             └── hgt.blood         (std.sys.Fs only)
 ```
+
+### Headless vs. Graphical Boundary
+
+The engine separates data-loading operations from GPU operations:
+
+| Operation | Backend | Window Required |
+|---|---|---|
+| `load_dataset_metadata` | `std.sys.Fs` | No |
+| `load_source_terrain` | `std.sys.Fs` | No |
+| `load_source_terrain_validated` | `std.sys.Fs` | No |
+| `load_hgt_tile`, `hgt_query` | `std.sys.Fs` | No |
+| `terrain_config`, coordinate math | Pure functions | No |
+| `load_render_terrain` | `raylib.Backend` | Yes |
+| `draw_render_terrain` | `raylib.Backend` | Yes |
+| Shader management, sky rendering | `raylib.Backend` | Yes |
+
+Headless tools provide `std.sys.Host` (which includes `std.sys.Fs`) without providing `raylib.Backend`. The Blood type system enforces this at compile time — a function with `needs { raylib.Backend }` cannot be called without a GPU context.
 
 ## Data Flow
 
@@ -33,12 +56,17 @@ hgt_query (headless)
 Mapzen .hgt tiles (composite, includes SRTM among others)
     → Python process_terrain.py (bilinear resample, void mask)
     → u16 heightmap (.raw) + validity mask (.mask) + metadata (.json)
+
+Headless path (no window, no GPU — needs std.sys.Fs only):
     → load_dataset_metadata() → DatasetMetadata (validated JSON)
     → load_source_terrain_validated() → SourceTerrain (elevations in meters)
+    → source_elevation_bilinear() → elevation queries
+
+Graphical path (extends headless — needs raylib.Backend):
     → load_render_terrain() → RenderTerrain (GPU chunk meshes)
     → draw_render_terrain() → OpenGL rendering
 
-Native HGT path (no Python required):
+Native HGT path (no Python required, headless):
     .hgt tile → load_hgt_tile() → HgtTile → hgt_query() → ElevationResult
 ```
 

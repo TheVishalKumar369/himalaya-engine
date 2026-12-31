@@ -92,6 +92,23 @@ blood build hello_terrain.main -o build/hello_terrain
 
 This renders procedural terrain generated from noise functions. No geographic datasets or downloads required.
 
+### Headless Terrain Inspection (No GPU)
+
+```bash
+# Generate synthetic terrain fixture (no downloads needed)
+python3 scripts/gen_synthetic_terrain.py synthetic-terrain
+
+# Inspect terrain metadata
+./build/terrain_info synthetic-terrain/synthetic_32.json
+
+# Query elevation at a coordinate
+./build/terrain_info synthetic-terrain/synthetic_32.json --query 27.5 85.5
+
+# Works without a display server
+unset DISPLAY WAYLAND_DISPLAY
+./build/terrain_info datasets/nepal/annapurna_512_u16.json --query 28.45 83.85
+```
+
 ### Verification
 
 ```bash
@@ -99,7 +116,7 @@ This renders procedural terrain generated from noise functions. No geographic da
 ./scripts/test.sh
 ```
 
-This runs Blood type checking, all Python test suites (84 tests), Blood/Python HGT parity checks (16 readings), and compiles all three examples. All verification is local — see [CI Status](#ci-status) below.
+This runs Blood type checking, all Python test suites (106 tests), Blood/Python HGT parity checks (16 readings), and compiles all four examples. All verification is local — see [CI Status](#ci-status) below.
 
 ### Controls
 
@@ -164,11 +181,12 @@ Changing vertical exaggeration from 1.0x to 1.5x makes mountains appear steeper,
 
 ### Working Examples
 
-| Example | Description | Datasets Required |
-|---|---|---|
-| `hello_terrain` | Procedural terrain from noise functions | None |
-| `nepal_viewer` | Interactive Annapurna region viewer with full HUD | Yes (`./scripts/download_terrain.sh`) |
-| `hgt_query` | Headless elevation query tool (reads queries.json, outputs readings.json) | Synthetic tiles generated at build time |
+| Example | Description | Datasets Required | Window |
+|---|---|---|---|
+| `hello_terrain` | Procedural terrain from noise functions | None | Yes |
+| `nepal_viewer` | Interactive Annapurna region viewer with full HUD | Yes (`./scripts/download_terrain.sh`) | Yes |
+| `hgt_query` | Headless elevation query tool (reads queries.json, outputs readings.json) | Synthetic tiles generated at build time | No |
+| `terrain_info` | Headless terrain dataset inspector with optional elevation queries | Synthetic or real datasets | No |
 
 ## Geographic Data Sources
 
@@ -240,10 +258,11 @@ All verification is performed locally using `./scripts/test.sh`, which runs:
 3. Python terrain processing regression tests (12 tests)
 4. Python validation suite (41 tests)
 5. Python scientific evidence tests (22 tests)
-6. Blood HGT parity checks (16 synthetic readings)
-7. Blood build verification (all 3 examples)
+6. Blood build verification (all 4 examples)
+7. Headless terrain tests (22 tests)
+8. Blood/Python HGT parity checks (16 synthetic readings)
 
-**Latest local result: 84 Python tests passing, 16 parity readings matching, all examples building.**
+**Latest local result: 106 Python tests passing, 16 parity readings matching, all examples building.**
 
 Contributors should run `./scripts/test.sh` before submitting changes.
 
