@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+synthetic-test/
+*.hgt
+readings.json
+.env
