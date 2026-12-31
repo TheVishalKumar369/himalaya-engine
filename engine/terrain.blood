@@ -21,11 +21,10 @@ pub fn terrain_config(
     elev_min: f32, elev_max: f32,
     bounds: GeoBounds
 ) -> TerrainConfig {
-    let mid_lat = ((bounds.south + bounds.north) / 2.0).to_f32()
-    let cos_lat = std.f32.cos(mid_lat * 3.14159265 / 180.0)
+    let mid_lat_f64 = (bounds.south + bounds.north) / 2.0
 
-    let ns_m = bounds_height_deg(bounds).to_f32() * 111320.0
-    let ew_m = bounds_width_deg(bounds).to_f32() * 111320.0 * cos_lat
+    let ns_m = (bounds_height_deg(bounds) * m_per_deg_lat(mid_lat_f64)).to_f32()
+    let ew_m = (bounds_width_deg(bounds) * m_per_deg_lon(mid_lat_f64)).to_f32()
 
     let max_extent = if ns_m > ew_m { ns_m } else { ew_m }
     let scale = base_world_size / max_extent

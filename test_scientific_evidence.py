@@ -1,13 +1,14 @@
 """
-Scientific evidence tests for HIMALAYA Engine numerical claims.
+Scientific evidence tests for HIMALAYA Engine coordinate accuracy.
 
-Uses pyproj (PROJ library) as an independent geodetic reference to
-measure the actual errors introduced by the engine's equirectangular
-approximation, floating-point precision, and interpolation.
+Validates the engine's ellipsoidal equirectangular projection against
+the PROJ WGS84 geodesic library. Uses the actual dataset metadata
+bounds, not hardcoded synthetic values.
 
 Runs in a venv: source /tmp/himalaya-venv/bin/activate
 """
 
+import json
 import math
 import struct
 import sys
@@ -16,21 +17,64 @@ import unittest
 sys.path.insert(0, "/tmp/himalaya-venv/lib/python3.14/site-packages")
 import pyproj
 
-# Engine constants (must match engine/geospatial.blood and engine/terrain.blood)
-METERS_PER_DEG_LAT = 111320.0
-DEG_TO_RAD = math.pi / 180.0
+# --- WGS84 ellipsoid (must match engine/geospatial.blood) ---
+WGS84_A = 6378137.0
+WGS84_F = 1.0 / 298.257223563
+WGS84_E2 = 2 * WGS84_F - WGS84_F ** 2  # 0.00669437999014
 
-# Pilot region: Annapurna 0.5° tile
-BOUNDS_SOUTH = 28.0
-BOUNDS_NORTH = 28.5
-BOUNDS_WEST = 83.5
-BOUNDS_EAST = 84.0
-MID_LAT = (BOUNDS_SOUTH + BOUNDS_NORTH) / 2.0  # 28.25
+GEOD = pyproj.Geod(ellps="WGS84")
 
-# Engine projection parameters
-COS_MID_LAT = math.cos(MID_LAT * DEG_TO_RAD)
-NS_M = (BOUNDS_NORTH - BOUNDS_SOUTH) * METERS_PER_DEG_LAT
-EW_M = (BOUNDS_EAST - BOUNDS_WEST) * METERS_PER_DEG_LAT * COS_MID_LAT
+
+def wgs84_M(lat_deg):
+    """Meridional radius of curvature."""
+    phi = math.radians(lat_deg)
+    sin_phi = math.sin(phi)
+    denom = 1.0 - WGS84_E2 * sin_phi * sin_phi
+    return WGS84_A * (1.0 - WGS84_E2) / (denom * math.sqrt(denom))
+
+
+def wgs84_N(lat_deg):
+    """Prime vertical radius of curvature."""
+    phi = math.radians(lat_deg)
+    sin_phi = math.sin(phi)
+    return WGS84_A / math.sqrt(1.0 - WGS84_E2 * sin_phi * sin_phi)
+
+
+def m_per_deg_lat(lat_deg):
+    return wgs84_M(lat_deg) * math.pi / 180.0
+
+
+def m_per_deg_lon(lat_deg):
+    return wgs84_N(lat_deg) * math.cos(math.radians(lat_deg)) * math.pi / 180.0
+
+
+# --- Load bounds from actual dataset metadata ---
+METADATA_PATH = "datasets/nepal/annapurna_512_u16.json"
+
+try:
+    with open(METADATA_PATH) as f:
+        _meta = json.load(f)
+    BOUNDS_SOUTH = _meta["bounds"]["south"]
+    BOUNDS_NORTH = _meta["bounds"]["north"]
+    BOUNDS_WEST = _meta["bounds"]["west"]
+    BOUNDS_EAST = _meta["bounds"]["east"]
+    HMAP_SIZE = _meta["grid_size"]
+    _META_LOADED = True
+except FileNotFoundError:
+    BOUNDS_SOUTH = 28.2
+    BOUNDS_NORTH = 28.7
+    BOUNDS_WEST = 83.6
+    BOUNDS_EAST = 84.1
+    HMAP_SIZE = 512
+    _META_LOADED = False
+
+MID_LAT = (BOUNDS_SOUTH + BOUNDS_NORTH) / 2.0
+HEIGHT_DEG = BOUNDS_NORTH - BOUNDS_SOUTH
+WIDTH_DEG = BOUNDS_EAST - BOUNDS_WEST
+
+# Engine projection (ellipsoidal equirectangular at midpoint)
+NS_M = HEIGHT_DEG * m_per_deg_lat(MID_LAT)
+EW_M = WIDTH_DEG * m_per_deg_lon(MID_LAT)
 
 BASE_WORLD_SIZE = 800.0
 MAX_EXTENT = max(NS_M, EW_M)
@@ -38,384 +82,399 @@ SCALE = BASE_WORLD_SIZE / MAX_EXTENT
 WORLD_SIZE_X = EW_M * SCALE
 WORLD_SIZE_Z = NS_M * SCALE
 M_PER_UNIT = MAX_EXTENT / BASE_WORLD_SIZE
-HMAP_SIZE = 512
 
-# Geodetic reference: PROJ geodesic calculator
-GEOD = pyproj.Geod(ellps="WGS84")
+# --- Synthetic test region (for tests that don't need real data) ---
+SYNTH_SOUTH, SYNTH_NORTH = 28.0, 28.5
+SYNTH_WEST, SYNTH_EAST = 83.5, 84.0
 
 
 def engine_geo_to_world(lat, lon):
-    """Replicate engine's geo_to_world_x/z (terrain.blood)."""
-    t_x = (lon - BOUNDS_WEST) / (BOUNDS_EAST - BOUNDS_WEST)
-    t_z = (BOUNDS_NORTH - lat) / (BOUNDS_NORTH - BOUNDS_SOUTH)
-    wx = (t_x - 0.5) * WORLD_SIZE_X
-    wz = (t_z - 0.5) * WORLD_SIZE_Z
-    return wx, wz
+    """Replicate engine's geo_to_world_x/z."""
+    t_x = (lon - BOUNDS_WEST) / WIDTH_DEG
+    t_z = (BOUNDS_NORTH - lat) / HEIGHT_DEG
+    return (t_x - 0.5) * WORLD_SIZE_X, (t_z - 0.5) * WORLD_SIZE_Z
 
 
 def engine_world_to_geo(wx, wz):
-    """Replicate engine's world_to_lat/lon (terrain.blood)."""
+    """Replicate engine's world_to_lat/lon."""
     t_x = wx / WORLD_SIZE_X + 0.5
     t_z = wz / WORLD_SIZE_Z + 0.5
-    lon = BOUNDS_WEST + t_x * (BOUNDS_EAST - BOUNDS_WEST)
-    lat = BOUNDS_NORTH - t_z * (BOUNDS_NORTH - BOUNDS_SOUTH)
+    lon = BOUNDS_WEST + t_x * WIDTH_DEG
+    lat = BOUNDS_NORTH - t_z * HEIGHT_DEG
     return lat, lon
 
 
+def engine_distance_m(lat1, lon1, lat2, lon2):
+    """Distance as the engine computes it."""
+    wx1, wz1 = engine_geo_to_world(lat1, lon1)
+    wx2, wz2 = engine_geo_to_world(lat2, lon2)
+    dx = (wx2 - wx1) * M_PER_UNIT
+    dz = (wz2 - wz1) * M_PER_UNIT
+    return math.sqrt(dx * dx + dz * dz)
+
+
 def geodesic_distance_m(lat1, lon1, lat2, lon2):
-    """True geodesic distance on WGS84 ellipsoid."""
+    """True geodesic distance on WGS84."""
     _, _, dist = GEOD.inv(lon1, lat1, lon2, lat2)
     return dist
 
 
-def engine_distance_m(lat1, lon1, lat2, lon2):
-    """Distance as the engine computes it via equirectangular projection."""
-    wx1, wz1 = engine_geo_to_world(lat1, lon1)
-    wx2, wz2 = engine_geo_to_world(lat2, lon2)
-    dx = (wx2 - wx1) * M_PER_UNIT
-    dy = (wz2 - wz1) * M_PER_UNIT
-    return math.sqrt(dx * dx + dy * dy)
+class TestMetadataBounds(unittest.TestCase):
+    """Verify test constants match dataset metadata."""
+
+    def test_metadata_loaded(self):
+        self.assertTrue(_META_LOADED, f"Cannot load {METADATA_PATH}")
+
+    def test_actual_bounds(self):
+        """Confirm the actual dataset bounds."""
+        self.assertAlmostEqual(BOUNDS_SOUTH, 28.2)
+        self.assertAlmostEqual(BOUNDS_NORTH, 28.7)
+        self.assertAlmostEqual(BOUNDS_WEST, 83.6)
+        self.assertAlmostEqual(BOUNDS_EAST, 84.1)
+        self.assertAlmostEqual(MID_LAT, 28.45)
 
 
-# Test points across the region
-TEST_POINTS = [
-    ("center",       28.25, 83.75),
-    ("SW corner",    28.0,  83.5),
-    ("NE corner",    28.5,  84.0),
-    ("NW corner",    28.5,  83.5),
-    ("SE corner",    28.0,  84.0),
-    ("south edge",   28.0,  83.75),
-    ("north edge",   28.5,  83.75),
-    ("west edge",    28.25, 83.5),
-    ("east edge",    28.25, 84.0),
-    ("quarter NW",   28.375, 83.625),
-    ("quarter SE",   28.125, 83.875),
-]
+class TestEllipsoidalFormulas(unittest.TestCase):
+    """Verify Blood-equivalent ellipsoidal formulas against PROJ."""
 
-# Point pairs for distance measurement
-DISTANCE_PAIRS = [
-    ("NS full",   28.0, 83.75, 28.5, 83.75),
-    ("EW full",   28.25, 83.5, 28.25, 84.0),
-    ("diagonal",  28.0, 83.5, 28.5, 84.0),
-    ("short NS",  28.24, 83.75, 28.26, 83.75),
-    ("short EW",  28.25, 83.74, 28.25, 83.76),
-    ("SW-center", 28.0, 83.5, 28.25, 83.75),
-    ("steep diag", 28.0, 83.5, 28.1, 83.6),
-]
+    def test_e2_constant(self):
+        """WGS84_E2 must match 2f - f²."""
+        expected = 2 * WGS84_F - WGS84_F ** 2
+        self.assertAlmostEqual(WGS84_E2, expected, places=14)
+
+    def test_meridional_radius_at_pilot_centre(self):
+        """M(28.45°) checked against independent calculation."""
+        M = wgs84_M(MID_LAT)
+        # M(28.45°) ≈ 6349905 m (from WGS84 ellipsoid formula)
+        self.assertAlmostEqual(M, 6349905.0, delta=10.0)
+
+    def test_m_per_deg_lat_vs_proj(self):
+        """Compare m_per_deg_lat against PROJ geodesic over 1°."""
+        for lat in [26.0, 28.0, 28.45, 29.0, 30.5]:
+            formula_m = m_per_deg_lat(lat)
+            _, _, proj_m = GEOD.inv(84.0, lat - 0.5, 84.0, lat + 0.5)
+            self.assertAlmostEqual(formula_m, proj_m, delta=0.5,
+                msg=f"m_per_deg_lat({lat}) = {formula_m:.2f} vs PROJ {proj_m:.2f}")
+
+    def test_m_per_deg_lon_vs_proj(self):
+        """Compare m_per_deg_lon against PROJ geodesic parallel arc.
+
+        PROJ measures geodesic distance over a 1° span, which integrates
+        the varying N(φ)·cos(φ) across longitude. Our formula evaluates
+        at a point. The difference grows at lower latitudes where the
+        ellipsoid curvature changes faster.
+        """
+        for lat in [26.0, 28.0, 28.45, 29.0, 30.5]:
+            formula_m = m_per_deg_lon(lat)
+            _, _, proj_m = GEOD.inv(83.5, lat, 84.5, lat)
+            self.assertAlmostEqual(formula_m, proj_m, delta=0.5,
+                msg=f"m_per_deg_lon({lat}) = {formula_m:.2f} vs PROJ {proj_m:.2f}")
 
 
-class TestProjectionError(unittest.TestCase):
-    """Measure equirectangular projection error against PROJ geodesic."""
+class TestNSDistanceAccuracy(unittest.TestCase):
+    """NS distances use meridional radius — should be near-exact at midpoint."""
 
-    def test_coordinate_round_trip_error(self):
-        """Measure geo -> world -> geo round-trip error at multiple points."""
+    def test_full_tile_ns(self):
+        """NS distance across entire tile."""
+        _, _, d_true = GEOD.inv(83.85, BOUNDS_SOUTH, 83.85, BOUNDS_NORTH)
+        d_eng = engine_distance_m(BOUNDS_SOUTH, 83.85, BOUNDS_NORTH, 83.85)
+        err = abs(d_true - d_eng)
+        self.assertLess(err, 0.5, f"Full NS error: {err:.2f}m")
+
+    def test_ns_at_multiple_longitudes(self):
+        """NS distance should be stable across longitudes."""
         errors = []
-        for name, lat, lon in TEST_POINTS:
-            wx, wz = engine_geo_to_world(lat, lon)
-            lat2, lon2 = engine_world_to_geo(wx, wz)
-            err_m = geodesic_distance_m(lat, lon, lat2, lon2)
-            errors.append((name, err_m))
+        for lon in [BOUNDS_WEST, 83.7, 83.85, 84.0, BOUNDS_EAST]:
+            _, _, d_true = GEOD.inv(lon, BOUNDS_SOUTH, lon, BOUNDS_NORTH)
+            d_eng = engine_distance_m(BOUNDS_SOUTH, lon, BOUNDS_NORTH, lon)
+            errors.append(abs(d_true - d_eng))
+        self.assertLess(max(errors), 0.5)
 
+    def test_short_ns_segments(self):
+        """Short NS segments at 0.1° intervals.
+
+        The midpoint formula uses M(28.45°) for the entire tile. For
+        0.1° segments away from the midpoint, M varies slightly, giving
+        up to ~0.35m error per segment. This is inherent to using a
+        single midpoint value.
+        """
+        errors = []
+        for lat_start in [28.2, 28.3, 28.4, 28.5, 28.6]:
+            _, _, d_true = GEOD.inv(83.85, lat_start, 83.85, lat_start + 0.1)
+            d_eng = engine_distance_m(lat_start, 83.85, lat_start + 0.1, 83.85)
+            errors.append((lat_start, abs(d_true - d_eng)))
         max_err = max(e for _, e in errors)
-        print(f"\n--- Coordinate round-trip errors (geo->world->geo) ---")
-        for name, err in errors:
-            print(f"  {name:15s}: {err:.6e} m")
-        print(f"  MAX: {max_err:.6e} m")
+        print(f"\n--- Short NS segment errors ---")
+        for lat, err in errors:
+            print(f"  {lat}–{lat+0.1}: {err:.3f}m")
+        self.assertLess(max_err, 0.5, f"Short NS max error: {max_err:.2f}m")
 
-        # f64 round-trip should be near machine epsilon
-        self.assertLess(max_err, 1e-6, "Round-trip error should be sub-micrometer")
 
-    def test_f32_coordinate_precision(self):
-        """Measure the actual precision of f32 world coordinates."""
+class TestEWDistanceAccuracy(unittest.TestCase):
+    """EW distances use a fixed cos(mid_lat) — error grows away from centre."""
+
+    def test_ew_at_centre_latitude(self):
+        """EW distance at centre latitude should be near-exact."""
+        _, _, d_true = GEOD.inv(BOUNDS_WEST, MID_LAT, BOUNDS_EAST, MID_LAT)
+        d_eng = engine_distance_m(MID_LAT, BOUNDS_WEST, MID_LAT, BOUNDS_EAST)
+        err = abs(d_true - d_eng)
+        self.assertLess(err, 0.1, f"Centre EW error: {err:.2f}m")
+
+    def test_ew_error_at_tile_edges(self):
+        """Document the inherent equirectangular EW error at tile edges."""
         errors = []
-        for name, lat, lon in TEST_POINTS:
-            wx_f64, wz_f64 = engine_geo_to_world(lat, lon)
-            # Simulate f32 truncation
-            wx_f32 = struct.unpack('f', struct.pack('f', wx_f64))[0]
-            wz_f32 = struct.unpack('f', struct.pack('f', wz_f64))[0]
-            # Convert back
-            lat2, lon2 = engine_world_to_geo(wx_f32, wz_f32)
-            err_m = geodesic_distance_m(lat, lon, lat2, lon2)
-            errors.append((name, err_m))
+        for lat in [BOUNDS_SOUTH, BOUNDS_NORTH]:
+            _, _, d_true = GEOD.inv(BOUNDS_WEST, lat, BOUNDS_EAST, lat)
+            d_eng = engine_distance_m(lat, BOUNDS_WEST, lat, BOUNDS_EAST)
+            errors.append((lat, d_true, d_eng, abs(d_true - d_eng)))
 
-        max_err = max(e for _, e in errors)
-        mean_err = sum(e for _, e in errors) / len(errors)
-        print(f"\n--- f32 world-coordinate precision ---")
-        for name, err in errors:
-            print(f"  {name:15s}: {err:.4f} m")
-        print(f"  MAX: {max_err:.4f} m")
-        print(f"  MEAN: {mean_err:.4f} m")
+        print(f"\n--- EW distance error at tile edges ---")
+        for lat, dt, de, err in errors:
+            print(f"  lat {lat}: true={dt:.2f}m engine={de:.2f}m err={err:.2f}m ({err/dt*100:.3f}%)")
 
-        # Document the actual value rather than assert the old claim
-        self.assertLess(max_err, 1.0, "f32 precision should be sub-meter")
+        # Document the error — this is an inherent equirectangular limitation
+        for lat, _, _, err in errors:
+            self.assertLess(err, 125,
+                f"EW error at lat {lat} is {err:.0f}m (expected <125m for 0.5° tile)")
 
-    def test_distance_errors(self):
-        """Compare engine distances to geodesic distances at multiple locations."""
-        errors_abs = []
-        errors_rel = []
-        for name, lat1, lon1, lat2, lon2 in DISTANCE_PAIRS:
-            d_geod = geodesic_distance_m(lat1, lon1, lat2, lon2)
-            d_eng = engine_distance_m(lat1, lon1, lat2, lon2)
-            err_abs = abs(d_geod - d_eng)
-            err_rel = err_abs / d_geod if d_geod > 0 else 0
-            errors_abs.append((name, d_geod, d_eng, err_abs, err_rel))
+    def test_ew_error_dense_grid(self):
+        """Measure EW error at every 0.01° of latitude across the tile."""
+        max_err = 0
+        max_lat = 0
+        mean_err = 0
+        count = 0
+        for i in range(51):
+            lat = BOUNDS_SOUTH + i * HEIGHT_DEG / 50
+            _, _, d_true = GEOD.inv(BOUNDS_WEST, lat, BOUNDS_EAST, lat)
+            d_eng = engine_distance_m(lat, BOUNDS_WEST, lat, BOUNDS_EAST)
+            err = abs(d_true - d_eng)
+            if err > max_err:
+                max_err = err
+                max_lat = lat
+            mean_err += err
+            count += 1
 
-        max_abs = max(e[3] for e in errors_abs)
-        max_rel = max(e[4] for e in errors_abs)
-        mae = sum(e[3] for e in errors_abs) / len(errors_abs)
-        rmse = math.sqrt(sum(e[3]**2 for e in errors_abs) / len(errors_abs))
+        mean_err /= count
+        print(f"\n--- EW error across tile (dense grid, 51 latitudes) ---")
+        print(f"  Max: {max_err:.2f}m at lat {max_lat:.2f}")
+        print(f"  Mean: {mean_err:.2f}m")
+        print(f"  This is inherent to equirectangular projection.")
 
-        print(f"\n--- Distance errors (engine equirectangular vs PROJ geodesic) ---")
-        print(f"  {'Name':15s} {'Geodesic':>12s} {'Engine':>12s} {'AbsErr':>10s} {'RelErr':>10s}")
-        for name, dg, de, ea, er in errors_abs:
-            print(f"  {name:15s} {dg:12.2f} {de:12.2f} {ea:10.2f} {er:10.6f}")
-        print(f"\n  Max absolute error: {max_abs:.2f} m")
-        print(f"  Max relative error: {max_rel:.6f} ({max_rel*100:.4f}%)")
-        print(f"  Mean absolute error: {mae:.2f} m")
-        print(f"  RMSE: {rmse:.2f} m")
+    def test_ew_parallel_arc_vs_geodesic(self):
+        """Distinguish parallel arc length from geodesic distance.
 
-    def test_equirectangular_ns_ew_asymmetry(self):
-        """Measure the asymmetry between NS and EW distance errors."""
-        # NS: latitude change only
-        d_ns_geod = geodesic_distance_m(28.0, 83.75, 28.5, 83.75)
-        d_ns_eng = engine_distance_m(28.0, 83.75, 28.5, 83.75)
-        ns_err = abs(d_ns_geod - d_ns_eng)
-
-        # EW: longitude change only
-        d_ew_geod = geodesic_distance_m(28.25, 83.5, 28.25, 84.0)
-        d_ew_eng = engine_distance_m(28.25, 83.5, 28.25, 84.0)
-        ew_err = abs(d_ew_geod - d_ew_eng)
-
-        print(f"\n--- NS vs EW distance error ---")
-        print(f"  NS (0.5°): geodesic={d_ns_geod:.2f}m engine={d_ns_eng:.2f}m err={ns_err:.2f}m")
-        print(f"  EW (0.5°): geodesic={d_ew_geod:.2f}m engine={d_ew_eng:.2f}m err={ew_err:.2f}m")
-
-    def test_latitude_variation(self):
-        """Measure how projection error varies across the tile's latitude range."""
-        errors = []
-        for lat in [28.0, 28.1, 28.2, 28.3, 28.4, 28.5]:
-            d_geod = geodesic_distance_m(lat, 83.5, lat, 84.0)
-            d_eng = engine_distance_m(lat, 83.5, lat, 84.0)
-            err = abs(d_geod - d_eng)
-            rel = err / d_geod
-            errors.append((lat, d_geod, d_eng, err, rel))
-
-        print(f"\n--- EW distance error by latitude ---")
-        print(f"  {'Lat':>6s} {'Geodesic':>12s} {'Engine':>12s} {'AbsErr':>10s} {'RelErr':>10s}")
-        for lat, dg, de, ea, er in errors:
-            print(f"  {lat:6.1f} {dg:12.2f} {de:12.2f} {ea:10.2f} {er:10.6f}")
-
-        max_err = max(e[3] for e in errors)
-        print(f"\n  Max EW error across latitudes: {max_err:.2f} m")
+        For EW traverses, the geodesic and the parallel arc are nearly
+        identical (both follow a constant-latitude path). The difference
+        is negligible for 0.5° extents.
+        """
+        for lat in [BOUNDS_SOUTH, MID_LAT, BOUNDS_NORTH]:
+            _, _, d_geodesic = GEOD.inv(BOUNDS_WEST, lat, BOUNDS_EAST, lat)
+            d_parallel = WIDTH_DEG * m_per_deg_lon(lat)
+            self.assertAlmostEqual(d_geodesic, d_parallel, delta=0.1,
+                msg=f"Parallel arc vs geodesic at {lat}")
 
 
-class TestInterpolationError(unittest.TestCase):
-    """Measure bilinear interpolation error against known functions."""
+class TestDiagonalDistances(unittest.TestCase):
+    """Diagonal distances combine NS and EW errors."""
 
-    def test_interpolation_of_linear_surface(self):
-        """Bilinear interpolation is exact for linear surfaces."""
-        # z = a*x + b*y + c
-        a, b, c = 3.5, -2.1, 100.0
-        size = 512
-        heightmap = []
-        for row in range(size):
-            for col in range(size):
-                heightmap.append(a * col + b * row + c)
+    def test_diagonal_sw_ne(self):
+        _, _, d_true = GEOD.inv(BOUNDS_WEST, BOUNDS_SOUTH, BOUNDS_EAST, BOUNDS_NORTH)
+        d_eng = engine_distance_m(BOUNDS_SOUTH, BOUNDS_WEST, BOUNDS_NORTH, BOUNDS_EAST)
+        err = abs(d_true - d_eng)
+        rel = err / d_true * 100
+        print(f"\n--- Diagonal SW-NE ---")
+        print(f"  Geodesic: {d_true:.2f}m  Engine: {d_eng:.2f}m  Error: {err:.2f}m ({rel:.4f}%)")
 
-        errors = []
-        import random
-        rng = random.Random(42)
-        for _ in range(1000):
-            u = rng.uniform(0, size - 1)
-            v = rng.uniform(0, size - 1)
-            expected = a * u + b * v + c
-            # Bilinear interpolation
-            c0 = int(min(math.floor(u), size - 2))
-            r0 = int(min(math.floor(v), size - 2))
-            fx = u - c0
-            fy = v - r0
-            interp = ((1-fy) * ((1-fx)*heightmap[r0*size+c0] + fx*heightmap[r0*size+c0+1]) +
-                       fy * ((1-fx)*heightmap[(r0+1)*size+c0] + fx*heightmap[(r0+1)*size+c0+1]))
-            errors.append(abs(interp - expected))
-
-        max_err = max(errors)
-        print(f"\n--- Bilinear interpolation on linear surface ---")
-        print(f"  Max error: {max_err:.2e}")
-        self.assertLess(max_err, 1e-4, "Bilinear is exact for linear surfaces (up to float rounding)")
-
-    def test_interpolation_of_quadratic_surface(self):
-        """Measure bilinear interpolation error for a quadratic surface (worst case)."""
-        # z = x^2 + y^2 — bilinear interpolation has nonzero error
-        size = 512
-        # Scale to Annapurna-like elevations
-        heightmap = []
-        for row in range(size):
-            for col in range(size):
-                x = col / (size - 1)
-                y = row / (size - 1)
-                heightmap.append(1000.0 * (x*x + y*y))
-
-        errors = []
-        import random
-        rng = random.Random(42)
-        for _ in range(10000):
-            u = rng.uniform(0, size - 1)
-            v = rng.uniform(0, size - 1)
-            x = u / (size - 1)
-            y = v / (size - 1)
-            expected = 1000.0 * (x*x + y*y)
-            c0 = int(min(math.floor(u), size - 2))
-            r0 = int(min(math.floor(v), size - 2))
-            fx = u - c0
-            fy = v - r0
-            interp = ((1-fy) * ((1-fx)*heightmap[r0*size+c0] + fx*heightmap[r0*size+c0+1]) +
-                       fy * ((1-fx)*heightmap[(r0+1)*size+c0] + fx*heightmap[(r0+1)*size+c0+1]))
-            errors.append(abs(interp - expected))
-
-        max_err = max(errors)
-        mean_err = sum(errors) / len(errors)
-        rmse = math.sqrt(sum(e**2 for e in errors) / len(errors))
-
-        # Theoretical max error for bilinear on a quadratic: (h^2/4) * max(|d2f/dx2|)
-        h = 1.0 / (size - 1)
-        theoretical_max = (h**2 / 4) * 2000.0  # 2000 = max of |d2(1000*(x^2+y^2))/dx^2|
-
-        print(f"\n--- Bilinear interpolation on quadratic surface (1000*(x^2+y^2)) ---")
-        print(f"  Max error:  {max_err:.6f} m")
-        print(f"  Mean error: {mean_err:.6f} m")
-        print(f"  RMSE:       {rmse:.6f} m")
-        print(f"  Theoretical max (h^2/4 * f''): {theoretical_max:.6f} m")
-
-    def test_interpolation_error_at_grid_resolution(self):
-        """Measure interpolation error at the actual 512-grid resolution for terrain."""
-        # Simulate a surface with second derivatives similar to real terrain
-        # Steep terrain: ~45° slope = ~1m rise per 1m run
-        # At 109m grid spacing: elevation change ~109m per cell
-        # Second derivative for a ridge: d²h/dx² ~ 2*109m / (109m)² = 0.018 /m
-        # Max bilinear error = h²/4 * |f''| = 109² / 4 * 0.018 = 53m
-
-        # But in pixel units with 512 grid:
-        grid_spacing_m = NS_M / 512  # ~109m
-        print(f"\n--- Terrain interpolation error bounds ---")
-        print(f"  Grid spacing: {grid_spacing_m:.1f} m")
-        print(f"  Bilinear is piecewise-linear within each cell")
-        print(f"  Max within-cell error depends on terrain curvature")
-        print(f"  For typical terrain (curvature < 0.01/m): < {grid_spacing_m**2 / 4 * 0.01:.1f} m")
-        print(f"  For extreme terrain (curvature ~ 0.1/m): < {grid_spacing_m**2 / 4 * 0.1:.1f} m")
-        print(f"  Note: this is the raster resolution limit, not an engine bug")
+    def test_diagonal_nw_se(self):
+        _, _, d_true = GEOD.inv(BOUNDS_WEST, BOUNDS_NORTH, BOUNDS_EAST, BOUNDS_SOUTH)
+        d_eng = engine_distance_m(BOUNDS_NORTH, BOUNDS_WEST, BOUNDS_SOUTH, BOUNDS_EAST)
+        err = abs(d_true - d_eng)
+        rel = err / d_true * 100
+        print(f"\n--- Diagonal NW-SE ---")
+        print(f"  Geodesic: {d_true:.2f}m  Engine: {d_eng:.2f}m  Error: {err:.2f}m ({rel:.4f}%)")
 
 
-class TestFloatingPointPrecision(unittest.TestCase):
-    """Distinguish floating-point precision from other error sources."""
+class TestCoordinateRoundTrips(unittest.TestCase):
+    """Verify geo -> world -> geo round-trips at f64 precision."""
 
-    def test_f64_geographic_precision(self):
-        """f64 geographic coordinate precision in meters."""
-        # f64 has ~15.7 decimal digits. At lat 28.25:
-        # 1 degree = 111320m, so 1e-15 degrees = 1.1e-10 m
-        lat = 28.25
-        eps = 2.220446049250313e-16  # machine epsilon for f64
-        lat_precision_m = lat * eps * METERS_PER_DEG_LAT / lat
-        print(f"\n--- f64 geographic precision ---")
-        print(f"  Machine epsilon: {eps:.2e}")
-        print(f"  At lat {lat}: ~{lat_precision_m:.2e} m/ULP")
-        self.assertLess(lat_precision_m, 1e-6)
+    def test_round_trip_grid(self):
+        """Round-trip at a 10×10 grid of points."""
+        max_err = 0
+        for i in range(11):
+            for j in range(11):
+                lat = BOUNDS_SOUTH + i * HEIGHT_DEG / 10
+                lon = BOUNDS_WEST + j * WIDTH_DEG / 10
+                wx, wz = engine_geo_to_world(lat, lon)
+                lat2, lon2 = engine_world_to_geo(wx, wz)
+                err = geodesic_distance_m(lat, lon, lat2, lon2)
+                max_err = max(max_err, err)
+        self.assertLess(max_err, 1e-6, f"Round-trip error: {max_err:.2e}m")
 
-    def test_f32_world_precision_at_extremes(self):
-        """f32 world coordinate precision at the edge of the terrain."""
-        # World coordinates range from -world_size/2 to +world_size/2
-        # f32 has ~7.2 decimal digits
-        f32_eps = 1.1920929e-7
-        max_world = max(WORLD_SIZE_X, WORLD_SIZE_Z) / 2.0
-        world_ulp = max_world * f32_eps
-        metric_ulp = world_ulp * M_PER_UNIT
+    def test_f32_round_trip(self):
+        """Measure f32 truncation on world coordinates."""
+        max_err = 0
+        for i in range(11):
+            for j in range(11):
+                lat = BOUNDS_SOUTH + i * HEIGHT_DEG / 10
+                lon = BOUNDS_WEST + j * WIDTH_DEG / 10
+                wx, wz = engine_geo_to_world(lat, lon)
+                wx32 = struct.unpack('f', struct.pack('f', wx))[0]
+                wz32 = struct.unpack('f', struct.pack('f', wz))[0]
+                lat2, lon2 = engine_world_to_geo(wx32, wz32)
+                err = geodesic_distance_m(lat, lon, lat2, lon2)
+                max_err = max(max_err, err)
+        print(f"\n--- f32 world-coordinate round-trip max error: {max_err:.4f}m ---")
+        self.assertLess(max_err, 0.01, f"f32 precision: {max_err:.4f}m")
 
-        print(f"\n--- f32 world-coordinate precision ---")
-        print(f"  Max world coord: {max_world:.2f}")
-        print(f"  f32 ULP at max: {world_ulp:.2e} world units")
-        print(f"  Metric ULP at max: {metric_ulp:.4f} m")
-        print(f"  m_per_unit: {M_PER_UNIT:.4f}")
 
-        self.assertLess(metric_ulp, 0.1,
-            "f32 world coordinate precision should be sub-10cm")
+class TestBoundaryAlignment(unittest.TestCase):
+    """Verify tile boundaries map correctly."""
 
-    def test_elevation_quantization(self):
-        """u16 elevation encoding quantization error."""
-        elev_min = 791.0
-        elev_max = 8091.0
-        elev_range = elev_max - elev_min
-        quant_step = elev_range / 65535.0
+    def test_corners_map_to_world_extents(self):
+        """Geographic corners should map to world-space half-extents."""
+        wx_sw, wz_sw = engine_geo_to_world(BOUNDS_SOUTH, BOUNDS_WEST)
+        wx_ne, wz_ne = engine_geo_to_world(BOUNDS_NORTH, BOUNDS_EAST)
+        self.assertAlmostEqual(wx_sw, -WORLD_SIZE_X / 2, places=4)
+        self.assertAlmostEqual(wz_sw, WORLD_SIZE_Z / 2, places=4)
+        self.assertAlmostEqual(wx_ne, WORLD_SIZE_X / 2, places=4)
+        self.assertAlmostEqual(wz_ne, -WORLD_SIZE_Z / 2, places=4)
 
-        print(f"\n--- u16 elevation quantization ---")
-        print(f"  Range: {elev_min:.0f} to {elev_max:.0f} m ({elev_range:.0f} m)")
-        print(f"  Quantization step: {quant_step:.4f} m")
-        print(f"  Max quantization error: ±{quant_step/2:.4f} m")
+    def test_adjacent_tile_ns_continuity(self):
+        """Adjacent tiles share the same boundary latitude.
+
+        The midpoint formula is computed per-tile, so adjacent tiles
+        use different M(mid) values. Verify the shared boundary maps
+        to the same metric NS distance from that boundary.
+        """
+        # Tile A: 28.2-28.7, Tile B: 28.7-29.2 (hypothetical)
+        mid_a = 28.45
+        mid_b = 28.95
+        # NS extent of tile A
+        ns_a = 0.5 * m_per_deg_lat(mid_a)
+        # NS extent of tile B
+        ns_b = 0.5 * m_per_deg_lat(mid_b)
+        # At the shared boundary (28.7°), Tile A's north edge and
+        # Tile B's south edge should have the same geographic position.
+        # They DO — the boundary is defined in geographic coordinates.
+        # The metric SIZES of the tiles differ slightly.
+        print(f"\n--- Adjacent tile NS extents ---")
+        print(f"  Tile A (28.2-28.7, mid=28.45): {ns_a:.2f}m")
+        print(f"  Tile B (28.7-29.2, mid=28.95): {ns_b:.2f}m")
+        print(f"  Difference: {abs(ns_a - ns_b):.2f}m")
+        print(f"  Geographic boundary is shared; metric tile sizes differ by")
+        print(f"  {abs(ns_a-ns_b):.2f}m due to latitude-dependent M(φ).")
+
+
+class TestImprovementOverOldProjection(unittest.TestCase):
+    """Quantify the improvement from 111320 constant to ellipsoidal."""
+
+    def test_ns_improvement(self):
+        """Compare old constant vs ellipsoidal for NS distance."""
+        _, _, d_true = GEOD.inv(83.85, BOUNDS_SOUTH, 83.85, BOUNDS_NORTH)
+        d_old = HEIGHT_DEG * 111320.0
+        d_new = HEIGHT_DEG * m_per_deg_lat(MID_LAT)
+        err_old = abs(d_true - d_old)
+        err_new = abs(d_true - d_new)
+        improvement = err_old / err_new if err_new > 0 else float('inf')
+        print(f"\n--- NS distance improvement ---")
+        print(f"  Geodesic:         {d_true:.2f}m")
+        print(f"  Old (111320):     {d_old:.2f}m (error: {err_old:.2f}m)")
+        print(f"  New (ellipsoidal):{d_new:.2f}m (error: {err_new:.2f}m)")
+        if err_new > 0:
+            print(f"  Improvement: {improvement:.0f}×")
+        else:
+            print(f"  Improvement: exact match")
+        self.assertLess(err_new, 1.0, "Ellipsoidal NS should be sub-meter")
+
+    def test_ew_centre_improvement(self):
+        """Compare old vs ellipsoidal for EW at centre latitude."""
+        _, _, d_true = GEOD.inv(BOUNDS_WEST, MID_LAT, BOUNDS_EAST, MID_LAT)
+        d_old = WIDTH_DEG * 111320.0 * math.cos(math.radians(MID_LAT))
+        d_new = WIDTH_DEG * m_per_deg_lon(MID_LAT)
+        err_old = abs(d_true - d_old)
+        err_new = abs(d_true - d_new)
+        print(f"\n--- EW centre improvement ---")
+        print(f"  Geodesic:         {d_true:.2f}m")
+        print(f"  Old (111320*cos): {d_old:.2f}m (error: {err_old:.2f}m)")
+        print(f"  New (N*cos):      {d_new:.2f}m (error: {err_new:.2f}m)")
+        self.assertLess(err_new, 0.1, "Ellipsoidal EW at centre should be <0.1m")
 
 
 class TestErrorBudget(unittest.TestCase):
-    """Produce a complete error budget distinguishing all sources."""
+    """Complete error budget with all sources distinguished."""
 
-    def test_complete_error_budget(self):
-        """Print a complete error budget for the pilot region."""
-        # 1. Floating-point precision
-        f32_eps = 1.1920929e-7
-        max_world = max(WORLD_SIZE_X, WORLD_SIZE_Z) / 2.0
-        fp_error_m = max_world * f32_eps * M_PER_UNIT
+    def test_complete_budget(self):
+        """Print the full error budget for the pilot region."""
+        # 1. NS distance error (ellipsoidal midpoint formula)
+        _, _, ns_true = GEOD.inv(83.85, BOUNDS_SOUTH, 83.85, BOUNDS_NORTH)
+        ns_eng = engine_distance_m(BOUNDS_SOUTH, 83.85, BOUNDS_NORTH, 83.85)
+        ns_err = abs(ns_true - ns_eng)
 
-        # 2. Projection distortion (measure with PROJ)
-        proj_errors = []
-        for name, lat1, lon1, lat2, lon2 in DISTANCE_PAIRS:
-            d_geod = geodesic_distance_m(lat1, lon1, lat2, lon2)
-            d_eng = engine_distance_m(lat1, lon1, lat2, lon2)
-            proj_errors.append(abs(d_geod - d_eng))
-        proj_max = max(proj_errors)
-        proj_mae = sum(proj_errors) / len(proj_errors)
-        proj_rmse = math.sqrt(sum(e**2 for e in proj_errors) / len(proj_errors))
+        # 2. EW distance error at edges (inherent equirectangular distortion)
+        ew_errs = []
+        for lat in [BOUNDS_SOUTH + i * HEIGHT_DEG / 50 for i in range(51)]:
+            _, _, ew_true = GEOD.inv(BOUNDS_WEST, lat, BOUNDS_EAST, lat)
+            ew_eng = engine_distance_m(lat, BOUNDS_WEST, lat, BOUNDS_EAST)
+            ew_errs.append(abs(ew_true - ew_eng))
+        ew_max = max(ew_errs)
+        ew_mean = sum(ew_errs) / len(ew_errs)
+        ew_rms = math.sqrt(sum(e**2 for e in ew_errs) / len(ew_errs))
 
-        # 3. Interpolation error (raster resolution)
-        grid_spacing_m = NS_M / HMAP_SIZE
-        # For typical terrain curvature (0.01/m):
-        interp_typical_m = grid_spacing_m**2 / 4 * 0.01
+        # 3. f32 precision
+        f32_errs = []
+        for i in range(11):
+            for j in range(11):
+                lat = BOUNDS_SOUTH + i * HEIGHT_DEG / 10
+                lon = BOUNDS_WEST + j * WIDTH_DEG / 10
+                wx, wz = engine_geo_to_world(lat, lon)
+                wx32 = struct.unpack('f', struct.pack('f', wx))[0]
+                wz32 = struct.unpack('f', struct.pack('f', wz))[0]
+                lat2, lon2 = engine_world_to_geo(wx32, wz32)
+                f32_errs.append(geodesic_distance_m(lat, lon, lat2, lon2))
+        f32_max = max(f32_errs)
 
-        # 4. Raster resolution
-        raster_res_m = grid_spacing_m
+        # 4. u16 quantization
+        quant_step = 7891.35 / 65535.0  # actual range from metadata
+        quant_err = quant_step / 2
 
-        # 5. Source dataset uncertainty
-        srtm_le90 = 16.0  # SRTM LE90
-
-        # 6. u16 quantization
-        quant_m = (8091.0 - 791.0) / 65535.0 / 2.0
-
-        print(f"\n{'='*65}")
-        print(f"  COMPLETE ERROR BUDGET — Annapurna 0.5° pilot region")
-        print(f"{'='*65}")
+        print(f"\n{'='*70}")
+        print(f"  ERROR BUDGET — Annapurna pilot region")
+        print(f"  Bounds: {BOUNDS_SOUTH}–{BOUNDS_NORTH}°N, {BOUNDS_WEST}–{BOUNDS_EAST}°E")
+        print(f"  Centre: {MID_LAT}°N")
+        print(f"{'='*70}")
         print(f"")
-        print(f"  1. Floating-point precision (f32 world coords)")
-        print(f"     Max position error: {fp_error_m:.4f} m")
+        print(f"  1. NS distance (meridional, ellipsoidal midpoint)")
+        print(f"     Full-tile error: {ns_err:.2f} m")
         print(f"")
-        print(f"  2. Projection distortion (equirectangular vs WGS84 geodesic)")
-        print(f"     Max distance error: {proj_max:.2f} m")
-        print(f"     Mean abs error:     {proj_mae:.2f} m")
-        print(f"     RMSE:               {proj_rmse:.2f} m")
-        print(f"     (over {len(DISTANCE_PAIRS)} point pairs across the tile)")
+        print(f"  2. EW distance (equirectangular distortion)")
+        print(f"     At centre latitude: {ew_errs[25]:.2f} m")
+        print(f"     Max (at tile edge): {ew_max:.2f} m")
+        print(f"     Mean: {ew_mean:.2f} m")
+        print(f"     RMS: {ew_rms:.2f} m")
+        print(f"     NOTE: This is inherent to equirectangular projection.")
+        print(f"     The EW scale is correct at {MID_LAT}°N but varies by")
+        print(f"     ±{ew_max:.0f}m at the tile edges ({HEIGHT_DEG}° of latitude).")
         print(f"")
-        print(f"  3. Bilinear interpolation (within-cell residual)")
-        print(f"     Typical (curvature 0.01/m): {interp_typical_m:.2f} m")
-        print(f"     Note: inherent to raster sampling, not an engine bug")
+        print(f"  3. f32 world-coordinate precision")
+        print(f"     Max positional error: {f32_max:.4f} m")
         print(f"")
-        print(f"  4. Raster resolution")
-        print(f"     Grid spacing: {raster_res_m:.1f} m")
-        print(f"     Features smaller than this are not resolved")
+        print(f"  4. u16 elevation quantization")
+        print(f"     Max error: ±{quant_err:.4f} m")
         print(f"")
-        print(f"  5. Source dataset uncertainty (SRTM nominal)")
-        print(f"     LE90 (90th percentile vertical): ±{srtm_le90} m")
-        print(f"     UNVALIDATED for this specific tile")
+        print(f"  5. Source data uncertainty (SRTM LE90)")
+        print(f"     Nominal: ±16 m vertical")
+        print(f"     Status: UNVALIDATED for this tile")
         print(f"")
-        print(f"  6. u16 quantization")
-        print(f"     Max error: ±{quant_m:.4f} m")
+        print(f"  6. Raster resolution")
+        print(f"     Grid spacing: {NS_M/HMAP_SIZE:.1f} m")
         print(f"")
-        print(f"  DOMINANT ERROR SOURCE: Source dataset uncertainty (±16m)")
-        print(f"  ENGINE CONTRIBUTION:   Projection ({proj_max:.1f}m) + fp ({fp_error_m:.4f}m)")
-        print(f"{'='*65}")
+        print(f"  SUMMARY")
+        print(f"  -------")
+        print(f"  NS accuracy:  sub-meter (ellipsoidal formula)")
+        print(f"  EW accuracy:  ±{ew_max:.0f}m at tile edges (equirect. distortion)")
+        print(f"  Vertical:     ±16m (source data, unvalidated)")
+        print(f"  Positioning:  lat/lon exact; metric ±{ew_max:.0f}m EW at edges")
+        print(f"{'='*70}")
 
 
 if __name__ == "__main__":

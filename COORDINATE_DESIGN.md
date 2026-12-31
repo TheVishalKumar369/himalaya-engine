@@ -1,6 +1,6 @@
 # Technical Design: Coordinate System Architecture
 
-## Status: PROPOSAL — not yet implemented
+## Status: Phase A IMPLEMENTED — Phases B–D proposed
 
 ## Problem Statement
 
@@ -104,7 +104,7 @@ its own scale factor distortion (0.04%).
 
 **Verdict: Viable if combined with floating origin. More complex than needed.**
 
-### 6. Ellipsoidal Equirectangular (recommended immediate fix)
+### 6. Ellipsoidal Equirectangular (implemented)
 
 Replace the constant `111320.0` with the WGS84 ellipsoidal formulas:
 
@@ -120,16 +120,26 @@ Computed once at the region midpoint latitude. No per-pixel computation.
 
 | Property | Value |
 |----------|-------|
-| Pilot region NS error | **0.00 m** |
-| Pilot region EW error | 0.04 m |
-| Nepal-wide NS error (per 0.5° tile) | **0.00 m** |
-| Nepal-wide EW error (per 0.5° tile) | **0.04 m** |
+| Pilot region NS error (full tile) | **0.00 m** |
+| Pilot region NS error (0.1° segments) | up to 0.33 m |
+| Pilot region EW error (at centre) | 0.04 m |
+| Pilot region EW error (at tile edges) | **±116 m** |
+| Nepal-wide NS error (per 0.5° tile) | **0.00 m** (at tile midpoint) |
+| Nepal-wide EW error (per 0.5° tile) | **±116 m** (at tile edges) |
 | Implementation complexity | Minimal — replace 2 constants |
 | Breaking changes | None — same coordinate system, just better scale factors |
 | f32 precision | Unchanged (0.003 m) |
 
-**This is a 6000× improvement (248m → 0.04m) for approximately 10 lines of
-code change.**
+**NS improvement**: The 248m NS error is eliminated entirely (→ 0.00m).
+
+**EW limitation**: The EW error at the tile centre drops from 37m to 0.04m,
+but the EW error at tile edges is still ±116m. This is inherent to
+equirectangular projection — the parallel arc length at 28.2°N (49,090m)
+differs from 28.7°N (48,859m) by 230m, and no single scale factor is correct
+at all latitudes. The 0.04m figure applies **only at the midpoint latitude**.
+
+**Verdict: Implemented. Eliminates the dominant NS formula error. Remaining
+EW edge distortion (0.24%) is a projection limitation, not a formula error.**
 
 ### 7. PROJ-Based Independent Validation
 
@@ -137,54 +147,51 @@ Not a runtime coordinate system — a test-time reference. Already implemented
 in `test_scientific_evidence.py` using pyproj. Should be extended to validate
 the corrected scale factors.
 
-## Measured Errors: Current vs Proposed
+## Measured Errors: Before vs After Ellipsoidal Fix
 
 ### Per 0.5° tile (the streaming unit)
 
-| Metric | Current | Ellipsoidal Equirect | UTM | Custom TM |
-|--------|---------|---------------------|-----|-----------|
-| Max NS error | 248 m | 0.00 m | 28 m | 22 m |
-| Max EW error | 151 m | 0.04 m | 37 m | 29 m |
+| Metric | Before (constant 111320) | After (ellipsoidal) | UTM | Custom TM |
+|--------|--------------------------|---------------------|-----|-----------|
+| Max NS error | 248 m | 0.00 m (0.33 m for sub-segments) | 28 m | 22 m |
+| EW error at centre | 37 m | 0.04 m | — | — |
+| EW error at edges | 151 m | **116 m** | 37 m | 29 m |
 | f32 ULP | 0.003 m | 0.003 m | 0.40 m | 0.37 m |
-| Implementation | 0 lines | ~10 lines | ~100 lines + PROJ | ~100 lines + PROJ |
+
+The ellipsoidal fix eliminates the NS error but cannot fix the EW edge
+distortion — that is inherent to equirectangular projection. UTM and TM
+projections have lower EW error because they are conformal, but suffer
+from large-offset f32 precision problems.
 
 ### Nepal-wide (future streaming)
 
-| Metric | Current (single tile) | Ellipsoidal (per-tile) | Custom TM |
-|--------|----------------------|------------------------|-----------|
+| Metric | Before (single tile) | After (per-tile) | Custom TM |
+|--------|---------------------|-------------------|-----------|
 | Max NS error | 2,074 m | 0.00 m/tile | 186 m |
-| Max EW error | 16,378 m | 0.04 m/tile | 665 m |
+| EW error at centre | — | 0.04 m/tile | — |
+| EW error at edges | 16,378 m | ~116 m/tile | 665 m |
 | Tile seaming | N/A | Exact (shared formula) | Exact |
 | f32 precision | 0.003 m/tile | 0.003 m/tile | 0.37 m |
 
-## Recommended Implementation Plan
+## Implementation Plan
 
-### Phase A: Ellipsoidal Scale Factors (immediate, 0 risk)
+### Phase A: Ellipsoidal Scale Factors — DONE
 
-**What**: Replace the constant `111320.0` with WGS84 ellipsoidal formulas.
-**Where**: `engine/terrain.blood` → `terrain_config()` function.
-**Lines changed**: ~10.
-**Risk**: None — same projection, just correct scale factors.
-**Error reduction**: 248m → 0.04m per tile.
+**What**: Replaced the constant `111320.0` with WGS84 ellipsoidal formulas.
+**Where**: `engine/geospatial.blood` (4 new functions), `engine/terrain.blood` → `terrain_config()`.
+**Result**: NS error eliminated (248m → 0.00m). EW centre error reduced (37m → 0.04m).
+EW edge error reduced (151m → 116m) but cannot be eliminated by this projection.
 
-```
-// In terrain_config(), replace:
-//   let ns_m = bounds_height_deg(bounds).to_f32() * 111320.0
-//   let ew_m = bounds_width_deg(bounds).to_f32() * 111320.0 * cos_lat
-// With:
-//   let ns_m = bounds_height_deg(bounds).to_f32() * m_per_deg_lat(mid_lat)
-//   let ew_m = bounds_width_deg(bounds).to_f32() * m_per_deg_lon(mid_lat)
-```
-
-New helper functions in `engine/geospatial.blood`:
+Functions added in `engine/geospatial.blood`:
 
 ```
+pub fn wgs84_meridional_radius(lat_deg: f64) -> f64
+pub fn wgs84_prime_vertical_radius(lat_deg: f64) -> f64
 pub fn m_per_deg_lat(lat_deg: f64) -> f64
-    // M(φ) × π/180 using WGS84 ellipsoid parameters
-
 pub fn m_per_deg_lon(lat_deg: f64) -> f64
-    // N(φ) × cos(φ) × π/180 using WGS84 ellipsoid parameters
 ```
+
+Validated against PROJ WGS84 geodesic — see `test_scientific_evidence.py` (22 tests).
 
 ### Phase B: Per-Tile Coordinate System (future, for streaming)
 
@@ -215,22 +222,22 @@ added, geoid separation values must be applied. This requires:
 
 Not needed until non-SRTM elevation sources are integrated.
 
-## Error Source Hierarchy (Updated)
-
-After implementing Phase A:
+## Error Source Hierarchy (After Ellipsoidal Fix)
 
 | Source | Error | Category |
 |--------|-------|----------|
-| Source data (SRTM LE90) | ±16 m vertical | Dominant |
+| Source data (SRTM LE90) | ±16 m vertical | Dominant, uncontrollable |
 | Raster resolution (512 grid) | 109 m horizontal | Resolution-limited |
+| **EW projection distortion** | **116 m at tile edges** | **Projection limitation** |
 | Bilinear interpolation | ~30 m (terrain-dependent) | Resolution-limited |
-| Equirectangular projection | **0.04 m** | Negligible |
-| u16 quantization | ±0.056 m | Negligible |
-| f32 world coordinates | 0.0002 m | Negligible |
+| NS midpoint approximation | 0.33 m | Negligible |
+| u16 quantization | ±0.060 m | Negligible |
+| f32 world coordinates | 0.0007 m | Negligible |
 | f64 geographic coordinates | ~10⁻¹¹ m | Negligible |
 
-The projection would drop from the dominant engine error to the least
-significant error — a 6000× improvement.
+The NS formula error (248m) is eliminated. The EW projection distortion
+(116m at edges) remains as an inherent limitation of equirectangular
+projection, comparable in magnitude to the raster resolution.
 
 ## Implementation Requirements Checklist
 
@@ -250,7 +257,10 @@ significant error — a 6000× improvement.
 - Map-scale rendering for distances > ~200 km
 - Conformal projection properties (angle preservation)
 - Geodesic path rendering (great circle routes)
+- **EW metric accuracy at tile edges** — requires per-row scaling or a conformal projection
 
 These are future concerns that require more complex projections. The
-ellipsoidal equirectangular approach is sufficient for all planned use
-cases (terrain visualization up to country scale with per-tile streaming).
+ellipsoidal equirectangular approach is sufficient for terrain visualization.
+Applications requiring accurate EW distances across the full tile (e.g.,
+area measurement) should use geodesic computations, not the projected
+coordinates.

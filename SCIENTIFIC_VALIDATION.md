@@ -2,7 +2,7 @@
 
 ## Current Status: UNVALIDATED
 
-No independent accuracy assessment has been performed for any elevation data used by this engine.
+No independent field validation has been performed for any elevation data used by this engine.
 
 ## What "Unvalidated" Means
 
@@ -17,23 +17,65 @@ No independent accuracy assessment has been performed for any elevation data use
 2. **Void handling**: Missing values (-32768) propagate correctly through interpolation. Zero-weight void corners are correctly ignored.
 3. **Source/render separation**: Changing vertical exaggeration does not affect `source_elevation_m()` return values.
 4. **Coordinate round-trips**: `geo_to_world_x(world_to_lon(x)) ≈ x` within floating-point tolerance (measured: 0.0m error at all test points).
-5. **Projection error quantified**: Equirectangular projection error measured against PROJ WGS84 geodesic library at 7 point pairs (see `test_scientific_evidence.py`):
-   - Max distance error: 248m (NS full-tile traverse)
-   - Mean absolute error: 77m
-   - RMSE: 116m
-   - Max relative error: 0.45%
-6. **f32 precision quantified**: World coordinate f32 truncation introduces max 0.0002m positional error (measured at 11 test points).
+5. **Ellipsoidal scale factors validated against PROJ** (see `test_scientific_evidence.py`):
+   - WGS84 meridional radius M(φ) matches PROJ to <0.5m over 0.1° segments
+   - m_per_deg_lon matches PROJ to <0.5m over full parallel arcs
+   - See detailed error table below
+6. **f32 precision quantified**: World coordinate f32 truncation introduces max 0.0007m positional error (measured at test points).
 7. **Interpolation error bounded**: Bilinear interpolation is exact for linear surfaces (<10⁻¹² m), and bounded by h²/4 × |f″| for nonlinear surfaces (~0.002m for quadratic test surface).
 
-## Measured vs Previously Claimed Values
+## Measured Errors After Ellipsoidal Fix
 
-| Metric | Previously Claimed | Measured | Method |
-|--------|-------------------|----------|--------|
-| Projection error | "~3m" | **248m max** | PROJ WGS84 geodesic |
-| Interpolation residual | "<0.1m" | **0.002m** (synthetic) | Quadratic test surface |
-| f32 coordinate precision | "~0.05m" | **0.0002m** | f32 round-trip measurement |
+Pilot region: 28.2–28.7°N, 83.6–84.1°E (bounds loaded from dataset metadata).
+Reference: PROJ WGS84 geodesic (pyproj 3.8.0).
+All measurements reproducible via `test_scientific_evidence.py`.
 
-The original "~3m" projection claim was incorrect by two orders of magnitude. The 248m error is the full-tile NS distance error; shorter distances have proportionally smaller errors (e.g., 10m for a 2km NS traverse).
+### NS distance accuracy
+
+| Measurement | Error | Notes |
+|-------------|-------|-------|
+| Full tile (0.5°, ~55 km) | 0.00 m | M(φ_mid) exact at midpoint |
+| 0.1° segments (away from midpoint) | up to 0.33 m | M varies slowly across tile |
+
+### EW distance accuracy
+
+| Latitude | True width | Engine width | Error |
+|----------|------------|--------------|-------|
+| 28.20°N (south edge) | 49,090 m | 48,975 m | 115 m |
+| 28.45°N (centre) | 48,975 m | 48,975 m | 0.04 m |
+| 28.70°N (north edge) | 48,859 m | 48,975 m | 116 m |
+
+The ±116m EW edge error is **inherent to equirectangular projection**.
+The engine uses a single EW scale factor (computed at the midpoint latitude).
+Parallel arc length varies with latitude — there is no single scale factor
+that is correct at all latitudes simultaneously.
+
+### Improvement over previous version
+
+| Metric | Before (constant 111320) | After (ellipsoidal) |
+|--------|--------------------------|---------------------|
+| NS full-tile error | 248 m | 0.00 m |
+| EW centre error | 37 m | 0.04 m |
+| EW edge error | 151 m | 116 m |
+
+The previous 248m NS error was entirely a formula error (using spherical
+approximation instead of ellipsoidal). The ellipsoidal fix eliminated it.
+
+The EW edge error decreased from 151m to 116m — a modest improvement. The
+remaining 116m is a projection limitation, not a formula error.
+
+### Complete error budget
+
+| Source | Max error | Category |
+|--------|-----------|----------|
+| Source data (SRTM LE90) | ±16 m vertical | Dominant, uncontrollable |
+| Raster resolution (512 grid) | 109 m horizontal | Resolution-limited |
+| Bilinear interpolation | ~30 m (terrain-dependent) | Resolution-limited |
+| **EW projection distortion** | **116 m at edges** | **Projection limitation** |
+| NS midpoint approximation | 0.33 m | Negligible |
+| u16 quantization | ±0.060 m | Negligible |
+| f32 world coordinates | 0.0007 m | Negligible |
+| f64 geographic coordinates | ~10⁻¹¹ m | Negligible |
 
 ## What Validation Would Require
 
@@ -51,5 +93,6 @@ To move from UNVALIDATED to VALIDATED:
 - Mapzen tiles are a composite product; the per-pixel accuracy depends on which upstream source contributed each sample.
 - SRTM measures surface elevation (DSM), not bare earth (DTM). Vegetation and buildings add systematic positive bias.
 - Resampling from ~30m to ~109m smooths fine features and may shift ridge/valley positions.
-- The equirectangular projection introduces metric distortion that grows with distance from the region center. Maximum: 248m over the full 0.5° tile.
-- Projection error scales linearly with region size. The current projection is unsuitable for regions larger than ~1°.
+- The equirectangular projection introduces ±116m EW metric distortion at tile edges (0.24% relative error). This is inherent to the projection type and cannot be fixed without per-row scaling or a conformal projection.
+- NS metric distortion is sub-meter across a 0.5° tile but would increase for larger tiles.
+- Error scales with tile size. For 1° tiles, EW edge error approximately doubles.
