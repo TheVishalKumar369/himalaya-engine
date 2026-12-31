@@ -1,0 +1,121 @@
+namespace himalaya_engine
+
+pub struct FlyCamera {
+    camera: raylib.Camera3D
+    yaw: f32
+    pitch: f32
+    speed: f32
+    run_mult: f32
+    mouse_sens: f32
+    frame: u64
+}
+
+@derive(Copy)
+pub struct CameraPreset {
+    pos: raylib.Vector3
+    yaw: f32
+    pitch: f32
+}
+
+pub fn init_fly_camera(x: f32, y: f32, z: f32, yaw: f32, pitch: f32) -> FlyCamera needs { raylib.Backend } {
+    raylib.disable_cursor()
+    let cam_pos = raylib.Vector3 { x, y, z }
+    let camera = raylib.Camera3D {
+        position: cam_pos
+        target: raylib.Vector3 { x: x + 1.0, y, z }
+        up: raylib.Vector3 { x: 0.0, y: 1.0, z: 0.0 }
+        fovy: 50.0
+        projection: raylib.CAMERA_PERSPECTIVE
+    }
+    FlyCamera {
+        camera
+        yaw
+        pitch
+        speed: 40.0
+        run_mult: 3.0
+        mouse_sens: 0.002
+        frame: 0
+    }
+}
+
+pub fn camera_view(cam: FlyCamera) -> raylib.Camera3D {
+    cam.camera
+}
+
+pub fn camera_position(cam: FlyCamera) -> raylib.Vector3 {
+    cam.camera.position
+}
+
+pub fn apply_preset(mut cam: FlyCamera, preset: CameraPreset) {
+    cam.camera.position = preset.pos
+    cam.yaw = preset.yaw
+    cam.pitch = preset.pitch
+}
+
+pub fn update_fly_camera(mut cam: FlyCamera, dt: f32) needs { raylib.Backend } {
+    cam.frame += 1
+
+    if cam.frame > 5 {
+        let mouse_delta = raylib.get_mouse_delta()
+        cam.yaw += mouse_delta.x * cam.mouse_sens
+        cam.pitch -= mouse_delta.y * cam.mouse_sens
+    }
+    if cam.pitch > 1.4 { cam.pitch = 1.4 }
+    if cam.pitch < -1.4 { cam.pitch = -1.4 }
+
+    let speed = if raylib.is_key_down(raylib.KEY_LEFT_SHIFT) {
+        cam.speed * cam.run_mult
+    } else { cam.speed }
+
+    let yaw = cam.yaw
+    let pitch = cam.pitch
+    let forward = raylib.Vector3 {
+        x: std.f32.cos(pitch) * std.f32.cos(yaw)
+        y: std.f32.sin(pitch)
+        z: std.f32.cos(pitch) * std.f32.sin(yaw)
+    }
+    let right = raylib.Vector3 {
+        x: std.f32.cos(yaw + 1.5708)
+        y: 0.0
+        z: std.f32.sin(yaw + 1.5708)
+    }
+
+    let move_x: f32 = 0.0
+    let move_y: f32 = 0.0
+    let move_z: f32 = 0.0
+
+    if raylib.is_key_down(raylib.KEY_W) {
+        move_x += forward.x * speed * dt
+        move_y += forward.y * speed * dt
+        move_z += forward.z * speed * dt
+    }
+    if raylib.is_key_down(raylib.KEY_S) {
+        move_x -= forward.x * speed * dt
+        move_y -= forward.y * speed * dt
+        move_z -= forward.z * speed * dt
+    }
+    if raylib.is_key_down(raylib.KEY_D) {
+        move_x += right.x * speed * dt
+        move_z += right.z * speed * dt
+    }
+    if raylib.is_key_down(raylib.KEY_A) {
+        move_x -= right.x * speed * dt
+        move_z -= right.z * speed * dt
+    }
+    if raylib.is_key_down(raylib.KEY_SPACE) {
+        move_y += speed * dt
+    }
+    if raylib.is_key_down(raylib.KEY_LEFT_CONTROL) {
+        move_y -= speed * dt
+    }
+
+    cam.camera.position.x += move_x
+    cam.camera.position.y += move_y
+    cam.camera.position.z += move_z
+
+    cam.camera.target = raylib.Vector3 {
+        x: cam.camera.position.x + forward.x
+        y: cam.camera.position.y + forward.y
+        z: cam.camera.position.z + forward.z
+    }
+}

@@ -1,0 +1,48 @@
+namespace himalaya_engine
+
+pub struct EngineConfig {
+    width: i32
+    height: i32
+    title: str
+    target_fps: i32
+    benchmark_mode: bool
+}
+
+pub fn default_config() -> EngineConfig {
+    EngineConfig {
+        width: 1600
+        height: 900
+        title: "HIMALAYA Engine"
+        target_fps: 60
+        benchmark_mode: false
+    }
+}
+
+pub fn init_window(config: EngineConfig) needs { raylib.Backend } {
+    raylib.init_window(config.width, config.height, config.title)
+    if config.benchmark_mode {
+        raylib.set_target_fps(0)
+    } else {
+        raylib.set_target_fps(config.target_fps)
+    }
+}
+
+pub fn close_window() needs { raylib.Backend } {
+    raylib.close_window()
+}
+
+pub fn should_close() -> bool needs { raylib.Backend } {
+    raylib.window_should_close()
+}
+
+pub fn get_dt() -> f32 needs { raylib.Backend } {
+    raylib.get_frame_time()
+}
+
+pub fn get_fps() -> i32 needs { raylib.Backend } {
+    raylib.get_fps()
+}
+
+pub fn take_screenshot(path: str) needs { raylib.Backend } {
+    raylib.take_screenshot(path)
+}

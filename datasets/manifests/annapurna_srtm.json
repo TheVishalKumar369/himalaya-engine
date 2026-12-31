@@ -1,0 +1,37 @@
+{
+  "id": "annapurna-srtm-30m",
+  "name": "Annapurna Region SRTM 30m",
+  "provider": "NASA/USGS",
+  "product": "SRTM v3 (1 arcsecond)",
+  "source_url": "https://s3.amazonaws.com/elevation-tiles-prod/skadi/",
+  "acquisition_epoch": "2000-02-11/2000-02-22",
+  "bounds": {
+    "south": 28.2,
+    "north": 28.7,
+    "west": 83.6,
+    "east": 84.1
+  },
+  "original_grid": "3601x3601 per tile",
+  "original_spacing_arcsec": 1,
+  "horizontal_crs": "EPSG:4326 (WGS 84)",
+  "vertical_datum": "EGM96 geoid",
+  "measurement_units": "meters",
+  "void_value": -32768,
+  "resampling": "bilinear interpolation to 512x512",
+  "processing": [
+    "Read two 1-degree HGT tiles (N28E083, N28E084)",
+    "Crop to bounds",
+    "Bilinear resample to 512x512",
+    "Normalize to u16 little-endian [0-65535]"
+  ],
+  "license": "Public domain (NASA/USGS)",
+  "attribution": "NASA Shuttle Radar Topography Mission (SRTM)",
+  "known_limitations": [
+    "SRTM measures surface elevation (DSM), not bare-earth (DTM)",
+    "Void fill quality varies; 0.01% spike pixels detected",
+    "Resampling from 3601 to 512 reduces ground resolution from ~30m to ~109m",
+    "Vertical accuracy nominally ±16m (90% LE), not independently verified for this region",
+    "EGM96 geoid heights, not ellipsoidal heights"
+  ],
+  "validation_status": "unvalidated"
+}

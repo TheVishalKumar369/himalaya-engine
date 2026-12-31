@@ -1,0 +1,165 @@
+namespace himalaya_engine
+
+pub linear struct TerrainShader {
+    shader: raylib.OwnedShader
+    loc_sun_dir: i32
+    loc_sun_color: i32
+    loc_ambient: i32
+    loc_fog_color: i32
+    loc_fog_density: i32
+    loc_cam_pos: i32
+    loc_elev_min: i32
+    loc_elev_scale: i32
+    loc_vert_exag: i32
+    loc_render_mode: i32
+    loc_time: i32
+    loc_enable_snow: i32
+    loc_enable_fog: i32
+    loc_enable_tonemap: i32
+}
+
+pub fn terrain_shader_view(ts: TerrainShader) -> view raylib.OwnedShader {
+    ts.shader
+}
+
+pub fn terrain_shader_program(ts: TerrainShader) -> raylib.Shader {
+    raylib.shader_view(ts.shader)
+}
+
+pub fn load_terrain_shader(move vs_path: str, move fs_path: str) -> TerrainShader needs { raylib.Backend } {
+    let program = raylib.load_shader(.Some(move vs_path), .Some(move fs_path))
+    let s = raylib.shader_view(program)
+
+    TerrainShader {
+        shader: program
+        loc_sun_dir: raylib.get_shader_location(s, "sunDir")
+        loc_sun_color: raylib.get_shader_location(s, "sunColor")
+        loc_ambient: raylib.get_shader_location(s, "ambientColor")
+        loc_fog_color: raylib.get_shader_location(s, "fogColor")
+        loc_fog_density: raylib.get_shader_location(s, "fogDensity")
+        loc_cam_pos: raylib.get_shader_location(s, "camPos")
+        loc_elev_min: raylib.get_shader_location(s, "elevMin")
+        loc_elev_scale: raylib.get_shader_location(s, "elevScale")
+        loc_vert_exag: raylib.get_shader_location(s, "vertExag")
+        loc_render_mode: raylib.get_shader_location(s, "renderModeF")
+        loc_time: raylib.get_shader_location(s, "timeVal")
+        loc_enable_snow: raylib.get_shader_location(s, "enableSnow")
+        loc_enable_fog: raylib.get_shader_location(s, "enableFog")
+        loc_enable_tonemap: raylib.get_shader_location(s, "enableTonemap")
+    }
+}
+
+pub fn update_terrain_shader(
+    ts: TerrainShader,
+    cam_pos: raylib.Vector3,
+    sun_dir: raylib.Vector3,
+    sun_color: raylib.Vector3,
+    ambient: raylib.Vector3,
+    fog_color: raylib.Vector3,
+    fog_density: f32,
+    elev_min: f32,
+    elev_scale: f32,
+    vert_exag: f32,
+    render_mode: u64,
+    time: f32,
+    enable_snow: bool,
+    enable_fog: bool,
+    enable_tonemap: bool
+) needs { raylib.Backend } {
+    let s = raylib.shader_view(ts.shader)
+
+    raylib.set_shader_value(s, ts.loc_sun_dir,
+        [std.f32.to_bits(sun_dir.x), std.f32.to_bits(sun_dir.y), std.f32.to_bits(sun_dir.z)],
+        raylib.SHADER_UNIFORM_VEC3)
+    raylib.set_shader_value(s, ts.loc_sun_color,
+        [std.f32.to_bits(sun_color.x), std.f32.to_bits(sun_color.y), std.f32.to_bits(sun_color.z)],
+        raylib.SHADER_UNIFORM_VEC3)
+    raylib.set_shader_value(s, ts.loc_ambient,
+        [std.f32.to_bits(ambient.x), std.f32.to_bits(ambient.y), std.f32.to_bits(ambient.z)],
+        raylib.SHADER_UNIFORM_VEC3)
+    raylib.set_shader_value(s, ts.loc_fog_color,
+        [std.f32.to_bits(fog_color.x), std.f32.to_bits(fog_color.y), std.f32.to_bits(fog_color.z)],
+        raylib.SHADER_UNIFORM_VEC3)
+    raylib.set_shader_value(s, ts.loc_fog_density,
+        [std.f32.to_bits(fog_density)], raylib.SHADER_UNIFORM_FLOAT)
+    raylib.set_shader_value(s, ts.loc_cam_pos,
+        [std.f32.to_bits(cam_pos.x), std.f32.to_bits(cam_pos.y), std.f32.to_bits(cam_pos.z)],
+        raylib.SHADER_UNIFORM_VEC3)
+    raylib.set_shader_value(s, ts.loc_elev_min,
+        [std.f32.to_bits(elev_min)], raylib.SHADER_UNIFORM_FLOAT)
+    raylib.set_shader_value(s, ts.loc_elev_scale,
+        [std.f32.to_bits(elev_scale)], raylib.SHADER_UNIFORM_FLOAT)
+    raylib.set_shader_value(s, ts.loc_vert_exag,
+        [std.f32.to_bits(vert_exag)], raylib.SHADER_UNIFORM_FLOAT)
+    raylib.set_shader_value(s, ts.loc_render_mode,
+        [std.f32.to_bits(render_mode.to_f32())], raylib.SHADER_UNIFORM_FLOAT)
+    raylib.set_shader_value(s, ts.loc_time,
+        [std.f32.to_bits(time)], raylib.SHADER_UNIFORM_FLOAT)
+
+    let snow_f = if enable_snow { 1.0 } else { 0.0 }
+    let fog_f = if enable_fog { 1.0 } else { 0.0 }
+    let tonemap_f = if enable_tonemap { 1.0 } else { 0.0 }
+    raylib.set_shader_value(s, ts.loc_enable_snow,
+        [std.f32.to_bits(snow_f)], raylib.SHADER_UNIFORM_FLOAT)
+    raylib.set_shader_value(s, ts.loc_enable_fog,
+        [std.f32.to_bits(fog_f)], raylib.SHADER_UNIFORM_FLOAT)
+    raylib.set_shader_value(s, ts.loc_enable_tonemap,
+        [std.f32.to_bits(tonemap_f)], raylib.SHADER_UNIFORM_FLOAT)
+}
+
+pub fn cleanup_terrain_shader(move ts: TerrainShader) needs { raylib.Backend } {
+    let TerrainShader { shader, .. } = move ts
+    raylib.unload_shader(move shader)
+}
+
+pub fn draw_sky_gradient(width: i32, height: i32, sun_t: f32) needs { raylib.Backend } {
+    let sixth = height / 6
+
+    let c0 = raylib.Color {
+        r: lerp_u8(10, 70, sun_t), g: lerp_u8(18, 120, sun_t),
+        b: lerp_u8(45, 195, sun_t), a: 255
+    }
+    let c1 = raylib.Color {
+        r: lerp_u8(20, 100, sun_t), g: lerp_u8(35, 150, sun_t),
+        b: lerp_u8(65, 215, sun_t), a: 255
+    }
+    let c2 = raylib.Color {
+        r: lerp_u8(40, 145, sun_t), g: lerp_u8(50, 170, sun_t),
+        b: lerp_u8(75, 220, sun_t), a: 255
+    }
+    let c3 = raylib.Color {
+        r: lerp_u8(60, 195, sun_t), g: lerp_u8(55, 185, sun_t),
+        b: lerp_u8(70, 200, sun_t), a: 255
+    }
+    let c4 = raylib.Color {
+        r: lerp_u8(85, 240, sun_t), g: lerp_u8(60, 195, sun_t),
+        b: lerp_u8(50, 145, sun_t), a: 255
+    }
+    let c5 = raylib.Color {
+        r: lerp_u8(105, 252, sun_t), g: lerp_u8(70, 210, sun_t),
+        b: lerp_u8(40, 110, sun_t), a: 255
+    }
+
+    raylib.draw_rectangle_gradient_v(0, 0, width, sixth, c0, c1)
+    raylib.draw_rectangle_gradient_v(0, sixth, width, sixth, c1, c2)
+    raylib.draw_rectangle_gradient_v(0, sixth * 2, width, sixth, c2, c3)
+    raylib.draw_rectangle_gradient_v(0, sixth * 3, width, sixth, c3, c4)
+    raylib.draw_rectangle_gradient_v(0, sixth * 4, width, sixth, c4, c5)
+    raylib.draw_rectangle_gradient_v(0, sixth * 5, width, height - sixth * 5, c5, c4)
+}
+
+pub const RENDER_MODE_COUNT: u64 = 10
+
+pub fn render_mode_name(mode: u64) -> str {
+    if mode == 0 { "Standard" }
+    else if mode == 1 { "Albedo" }
+    else if mode == 2 { "Normals" }
+    else if mode == 3 { "Snow Mask" }
+    else if mode == 4 { "Materials" }
+    else if mode == 5 { "Lighting" }
+    else if mode == 6 { "Atmosphere" }
+    else if mode == 7 { "Flat Grey" }
+    else if mode == 8 { "Grey+Light" }
+    else if mode == 9 { "Elevation" }
+    else { "Standard" }
+}

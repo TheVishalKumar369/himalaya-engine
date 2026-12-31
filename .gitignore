@@ -1,6 +1,38 @@
+# Build output
+build/
+*.o
+*.a
+
+# Blood
+.blood/
+
+# Python
 __pycache__/
 *.py[cod]
+
+# Test fixtures
 synthetic-test/
-*.hgt
 readings.json
+
+# Raw terrain data (download via scripts/download_terrain.sh)
+*.hgt
+datasets/nepal/*.raw
+
+# Credentials and env
 .env
+.env.*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Screenshots
+captures/
+
+# raylib-blood build artifacts
+raylib-blood/build/

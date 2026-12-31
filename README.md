@@ -1,48 +1,194 @@
 # HIMALAYA Engine
 
-An offline 3D terrain engine project in Blood, starting with Nepal.
+**An experimental, open-source 3D geospatial engine built in Blood, starting with the geography of Nepal.**
 
-**Public development preview · terrain query pilot.** This repository contains an experimental Blood math module and a working Python reference reader with synthetic tests. The interactive renderer and real Nepal datasets are not included yet.
+> **Status: v0.1.0-alpha** — Early development preview. The engine renders real NASA SRTM terrain with interactive navigation, geographic coordinate display, and elevation queries. Scientific accuracy is unvalidated. Not production-ready.
 
-The first milestone is reproducible measurement. A mountain may appear taller for a cinematic shot, but its reported source elevation should stay the same. The pilot tests that contract at 1× and 1.5× display scale. Independent field validation is pending.
+## What It Does
 
-## Quick start
+HIMALAYA Engine loads real-world elevation data and renders interactive 3D terrain with:
+
+- **Geographic elevation queries** — select a location, get its source elevation in meters
+- **Source/render separation** — rendering exaggeration never alters scientific measurements
+- **Coordinate display** — real-time latitude, longitude, and elevation
+- **Multiple render modes** — standard, albedo, normals, snow mask, materials, lighting, atmosphere, elevation
+- **Cinematic rendering** — procedural materials, snow system, atmospheric perspective, ACES tonemapping
+- **Scientific data panel** — dataset source, CRS, vertical datum, resolution, validation status
+- **Offline operation** — no network, no cloud, no GPU compute required
+
+## Quick Start
+
+### Requirements
+
+- Linux x86-64
+- [Blood](https://blood-lang.org/) v0.0.23
+- Python 3.9+ (for terrain processing and tests)
+- Clang 16+ (for raylib C backend)
+
+### Build
 
 ```bash
 git clone https://github.com/TheVishalKumar369/himalaya-engine.git
 cd himalaya-engine
+
+# Build raylib C backend (once)
+cd raylib-blood && make backend && cd ..
+
+# Download and process terrain data (~40 MB download)
+./scripts/download_terrain.sh
+
+# Set Blood toolchain
+export PATH="$HOME/.blood/bin:$PATH"
+export BLOOD_TOOLCHAIN=0.0.23
+
+# Type check
+blood check
+
+# Build
+blood build nepal_viewer.main -o build/nepal_viewer
+
+# Run
+blood run nepal_viewer.main
 ```
 
-## Run offline on Linux
+### Controls
 
-From this directory, use Python 3.9+ with the standard library. Choose a fresh test directory outside all real datasets.
+| Key | Action |
+|---|---|
+| WASD | Move camera |
+| Mouse | Look around |
+| Shift | Run (3x speed) |
+| Space / Ctrl | Ascend / Descend |
+| E | Cycle vertical exaggeration (0.8x / 1.0x / 1.2x / 1.5x) |
+| V | Cycle render mode (10 modes) |
+| N | Toggle snow |
+| G | Toggle fog |
+| L | Toggle lighting preset |
+| M | Toggle tonemapping |
+| Tab | Toggle scientific data panel |
+| F1 | Toggle HUD |
+| F3 | Toggle wireframe |
+| F8 | Screenshot |
+| [ / ] | Adjust sun angle |
+| Escape | Exit |
+
+### Launch Options
+
+| Flag | Description |
+|---|---|
+| `--benchmark` | Run 300-frame benchmark (uncapped FPS) |
+| `--screenshot` | Capture screenshot and exit |
+
+## Architecture
+
+```
+himalaya-engine/
+    engine/                 # Reusable engine library
+        core.blood          # Window, lifecycle, configuration
+        math.blood          # Noise, interpolation, utility math
+        camera.blood        # FPS camera with fly controls
+        geospatial.blood    # WGS84 coordinates, geographic bounds, dataset info
+        terrain.blood       # Source/render terrain, heightmap loading, chunk meshes
+        rendering.blood     # Shader management, sky rendering, render modes
+    shaders/terrain/        # GLSL 330 vertex and fragment shaders
+    examples/nepal_viewer/  # Interactive Nepal terrain viewer
+    tools/geospatial/       # Python terrain processing pipeline
+    tests/                  # Unit and integration tests
+    datasets/               # Terrain data and manifests
+    scripts/                # Build, run, test, download scripts
+```
+
+### Source vs. Render Terrain
+
+The engine strictly separates measured data from visual representation:
+
+- **Source terrain** holds original elevations in meters. Geographic queries always return source values.
+- **Render terrain** holds GPU meshes with visual exaggeration, materials, and effects.
+
+Changing vertical exaggeration from 1.0x to 1.5x makes mountains appear steeper, but `source_elevation_m()` still returns the original measurement.
+
+## Terrain Data
+
+The Nepal viewer uses NASA SRTM 30m elevation data:
+
+| Property | Value |
+|---|---|
+| Source | NASA SRTM v3 (Shuttle Radar Topography Mission) |
+| Resolution | 1 arcsecond (~30m) |
+| Region | 28.2N-28.7N, 83.6E-84.1E (Annapurna/Ghandruk) |
+| Elevation range | 64m - 7,967m |
+| CRS | EPSG:4326 (WGS 84) |
+| Vertical datum | EGM96 geoid |
+| License | Public domain (NASA/USGS) |
+
+Run `./scripts/download_terrain.sh` to download and process the data.
+
+## Scientific Limitations
+
+- Elevation accuracy is **unvalidated** — SRTM nominally ±16m (90% LE), not independently verified for this region
+- SRTM measures surface elevation (DSM), not bare earth (DTM) — vegetation and buildings affect readings
+- The 512x512 processed grid reduces resolution from ~30m to ~109m
+- EGM96 geoid heights, not ellipsoidal heights
+- No independent field validation has been performed
+- Geographic coordinate conversions use simplified spherical approximations
+
+## Minimum Tested Hardware
+
+| Component | Spec |
+|---|---|
+| CPU | Intel i7-7700HQ (2017) |
+| GPU | Intel HD Graphics 630 |
+| RAM | 16 GB |
+| Resolution | 1600x900 |
+| FPS | 30+ target |
+
+## Technology
+
+| Component | Technology |
+|---|---|
+| Language | Blood v0.0.23 |
+| Graphics | raylib-blood (raylib 6.5-dev) |
+| Graphics API | OpenGL 3.3 / GLSL 330 |
+| Terrain data | NASA SRTM via AWS Terrain Tiles |
+| Processing | Python 3 |
+
+## Geospatial Reference Tests
+
+The repository includes a Python reference implementation and synthetic parity tests:
 
 ```bash
-python3 -m unittest -v
+# Run reference tests
+python3 -m unittest test_reference -v
+
+# Generate synthetic test fixture
 python3 parity.py synthetic-test
+
+# Query a tile
 python3 reference.py synthetic-test/N28E083.hgt 28.5 83.5 --source synthetic --vertical arbitrary
 ```
 
-Expected centre height is 2800 m on this invented ramp. The name mimics HGT file naming solely to exercise the parser. Never copy this tile into the real terrain cache. Two adjacent tiles share a boundary sample. For a 1201-sample edge there are 1200 intervals.
+See the [input contract](#input-contract) below for the HGT format specification.
 
-## Connect to Blood
+## Input Contract
 
-The file terrain.blood is an uncompiled arithmetic module intended for adaptation to the existing namespace. It has no renderer dependencies. Use f64 coordinates and source heights. Implement the actual HGT reader, bounds, missing-value handling and JSON adapter in the repo. The Python program is an independent test oracle. Do not call it from the engine to generate answers.
+Uncompressed one-degree HGT with 1201 or 3601 point samples per edge, north row first, signed big-endian 16-bit meters. Standard N/S and E/W filename encodes the southwest corner. Queries use latitude then longitude in decimal degrees, WGS 84 assumed. Endpoints are inclusive. Reject out-of-bounds inputs. A -32768 value is void. The viewer's processed 512 grid is a separate derivative and cannot be read as raw HGT.
 
-Run the engine on the generated tile using synthetic-test/queries.json. For each query set the requested visual scale, call the actual measurement API, and return one JSON object with id, scale and height_m. Save the array as readings.json. Use null for missing height. Then run
+## Future Roadmap
 
-```bash
-python3 parity.py synthetic-test --check readings.json
-```
+- [ ] Real HGT reader in Blood (bypassing Python preprocessing)
+- [ ] Mouse-based terrain point selection with coordinate display
+- [ ] Photographic texture materials (CC0 albedo maps)
+- [ ] LOD terrain streaming
+- [ ] Copernicus DEM GLO-30 support
+- [ ] Multiple dataset regions
+- [ ] Measurement tools (distance, slope, profile)
+- [ ] Scientific validation against surveyed reference points
 
-The checker requires all 16 readings. Its 1e-6 metre tolerance tests arithmetic on synthetic data only. It makes no claim about survey accuracy.
+## Contributing
 
-## Input contract
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Uncompressed one-degree HGT with 1201 or 3601 point samples per edge, north row first, signed big-endian 16-bit metres. Standard N/S and E/W filename encodes the southwest corner. Queries use latitude then longitude in decimal degrees, WGS 84 assumed. Endpoints are inclusive. Reject out-of-bounds inputs. Snap grid positions within 1e-9 sample intervals of an integer before interpolation. A -32768 corner with positive weight yields null. Ignore zero-weight corners. No gap filling, reprojection or vertical conversion. The source and vertical reference are declarations supplied by the operator. Confirm them from product metadata. The viewer's processed 512 grid is a separate derivative and cannot be read as raw HGT.
+## License
 
-## Nepal pilot
-
-Use a lawfully obtained, documented source tile covering the chosen viewpoint. Record provider, product version, acquisition epoch, source URL, license, checksum, grid registration, CRS, vertical datum, void policy and all processing. Cross-check the native samples and interpolated results against an independent GIS implementation with matching pixel registration. Separately compare against independent surveyed reference points with compatible datums, dates and uncertainty. Report count, coverage, signed bias, MAE and RMSE by slope and land cover. Until then describe field accuracy as unvalidated.
-
-See [GDAL HGT](https://gdal.org/en/stable/drivers/raster/srtmhgt.html) and [NASA Earthdata](https://www.earthdata.nasa.gov/). The pilot requires no cloud account, token, paid API or network connection.
+License pending — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependency attribution.
+Original engine code is intended for Apache License 2.0 pending dependency audit.

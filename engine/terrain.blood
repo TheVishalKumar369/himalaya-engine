@@ -1,0 +1,260 @@
+namespace himalaya_engine
+
+pub const VOID_VALUE: i16 = -32768
+
+@derive(Copy)
+pub struct TerrainConfig {
+    world_size: f32
+    grid_n: u64
+    heightmap_size: u64
+    elev_min: f32
+    elev_max: f32
+    bounds: GeoBounds
+}
+
+pub fn terrain_config(
+    world_size: f32, grid_n: u64, heightmap_size: u64,
+    elev_min: f32, elev_max: f32,
+    bounds: GeoBounds
+) -> TerrainConfig {
+    TerrainConfig {
+        world_size, grid_n, heightmap_size,
+        elev_min, elev_max, bounds
+    }
+}
+
+pub fn terrain_elev_range(c: TerrainConfig) -> f32 {
+    c.elev_max - c.elev_min
+}
+
+pub fn terrain_world_height_base(c: TerrainConfig) -> f32 {
+    let ns_km = bounds_height_deg(c.bounds).to_f32() * 111.32
+    let ew_km = bounds_width_deg(c.bounds).to_f32() * 111.32 *
+        std.f32.cos(((c.bounds.south + c.bounds.north).to_f32() / 2.0) * 3.14159265 / 180.0)
+    let avg_km = (ns_km + ew_km) / 2.0
+    let m_per_unit = avg_km * 1000.0 / c.world_size
+    terrain_elev_range(c) / m_per_unit
+}
+
+pub fn elev_to_world_y(elev_m: f32, config: TerrainConfig, vert_exag: f32) -> f32 {
+    let range = terrain_elev_range(config)
+    let base = terrain_world_height_base(config)
+    (elev_m - config.elev_min) / range * base * vert_exag
+}
+
+pub fn world_y_to_elev(world_y: f32, config: TerrainConfig, vert_exag: f32) -> f32 {
+    let range = terrain_elev_range(config)
+    let base = terrain_world_height_base(config)
+    world_y / (base * vert_exag) * range + config.elev_min
+}
+
+pub fn geo_to_world_x(lon: f64, config: TerrainConfig) -> f32 {
+    let t = (lon - config.bounds.west) / bounds_width_deg(config.bounds)
+    (t.to_f32() - 0.5) * config.world_size
+}
+
+pub fn geo_to_world_z(lat: f64, config: TerrainConfig) -> f32 {
+    let t = (config.bounds.north - lat) / bounds_height_deg(config.bounds)
+    (t.to_f32() - 0.5) * config.world_size
+}
+
+pub fn world_to_lat(wz: f32, config: TerrainConfig) -> f64 {
+    let t = (wz / config.world_size + 0.5).to_f64()
+    config.bounds.north - t * bounds_height_deg(config.bounds)
+}
+
+pub fn world_to_lon(wx: f32, config: TerrainConfig) -> f64 {
+    let t = (wx / config.world_size + 0.5).to_f64()
+    config.bounds.west + t * bounds_width_deg(config.bounds)
+}
+
+pub struct SourceTerrain {
+    heightmap: Vec<f32>
+    config: TerrainConfig
+}
+
+pub fn source_terrain_config(t: SourceTerrain) -> TerrainConfig {
+    t.config
+}
+
+pub fn load_source_terrain(path: str, config: TerrainConfig) -> SourceTerrain needs { raylib.Backend } {
+    let raw = raylib.load_file_data(path)
+    let hmap_size = config.heightmap_size
+    let expected = hmap_size * hmap_size * 2
+    if raw.len() < expected {
+        raylib.trace_log(3, "ERROR: heightmap too small, got ${raw.len()} expected $expected")
+    }
+
+    let total = hmap_size * hmap_size
+    let heights: Vec<f32> = Vec.filled(total, 0.0)
+    let range = terrain_elev_range(config)
+    for i in 0..total {
+        let lo: u32 = raw[i * 2].to_u32()
+        let hi: u32 = raw[i * 2 + 1].to_u32()
+        let u16_val: u32 = lo | (hi << 8)
+        let elev: f32 = u16_val.to_f32() / 65535.0 * range + config.elev_min
+        heights[i] = elev
+    }
+    raylib.unload_file_data(move raw)
+    SourceTerrain { heightmap: heights, config }
+}
+
+pub fn source_elevation_m(t: SourceTerrain, wx: f32, wz: f32) -> f32 {
+    let size = t.config.heightmap_size
+    let u = (wx / t.config.world_size + 0.5) * size.to_f32()
+    let v = (wz / t.config.world_size + 0.5) * size.to_f32()
+    let ix = std.num.clamp(u.to_u64(), 0, size - 1)
+    let iz = std.num.clamp(v.to_u64(), 0, size - 1)
+    t.heightmap[iz * size + ix]
+}
+
+pub fn source_world_y(t: SourceTerrain, wx: f32, wz: f32) -> f32 {
+    let elev = source_elevation_m(t, wx, wz)
+    let range = terrain_elev_range(t.config)
+    let base = terrain_world_height_base(t.config)
+    (elev - t.config.elev_min) / range * base
+}
+
+pub linear struct RenderTerrain {
+    chunks: Vec<raylib.Model>
+    config: TerrainConfig
+}
+
+pub fn render_terrain_config(t: RenderTerrain) -> TerrainConfig {
+    t.config
+}
+
+pub fn load_render_terrain(source: SourceTerrain, shader: raylib.Shader) -> RenderTerrain needs { raylib.Backend } {
+    let config = source.config
+    let grid_n = config.grid_n
+    let chunk_pix = config.heightmap_size / grid_n
+
+    let chunks: Vec<raylib.Model> = []
+    for cz in 0..grid_n {
+        for cx in 0..grid_n {
+            let chunk = build_terrain_chunk(source, cx, cz, chunk_pix, shader)
+            chunks.push(chunk)
+        }
+    }
+    RenderTerrain { chunks, config }
+}
+
+pub fn draw_render_terrain(t: RenderTerrain) needs { raylib.Backend } {
+    let o = raylib.vector3_zero()
+    let w = raylib.WHITE
+    for i in 0..t.chunks.len() {
+        raylib.draw_model(t.chunks[i], o, 1.0, w)
+    }
+}
+
+pub fn cleanup_render_terrain(move t: RenderTerrain) needs { raylib.Backend } {
+    let RenderTerrain { chunks, config: _ } = move t
+    for chunk in move chunks {
+        raylib.unload_model(move chunk)
+    }
+}
+
+pub fn render_terrain_world_y(source: SourceTerrain, wx: f32, wz: f32, exag: f32) -> f32 {
+    source_world_y(source, wx, wz) * exag
+}
+
+priv fn build_terrain_chunk(
+    source: SourceTerrain,
+    chunk_x: u64, chunk_z: u64,
+    chunk_pix: u64,
+    shader: raylib.Shader
+) -> raylib.Model needs { raylib.Backend } {
+    let config = source.config
+    let hmap_size = config.heightmap_size
+    let grid_n = config.grid_n
+    let range = terrain_elev_range(config)
+    let base = terrain_world_height_base(config)
+
+    let verts_per_side = chunk_pix
+    let stride = verts_per_side + 1
+    let num_verts = stride * stride
+    let num_tris = verts_per_side * verts_per_side * 2
+
+    let px_start = chunk_x * chunk_pix
+    let pz_start = chunk_z * chunk_pix
+
+    let chunk_world_size = config.world_size / grid_n.to_f32()
+    let world_x_start = chunk_x.to_f32() * chunk_world_size - config.world_size * 0.5
+    let world_z_start = chunk_z.to_f32() * chunk_world_size - config.world_size * 0.5
+
+    let data = raylib.MeshData {
+        vertices: Vec.filled(num_verts * 3, 0.0)
+        normals: Vec.filled(num_verts * 3, 0.0)
+        texcoords: Vec.filled(num_verts * 2, 0.0)
+        indices: Vec.filled(num_tris * 3, 0)
+    }
+
+    for iz in 0..stride {
+        for ix in 0..stride {
+            let idx = iz * stride + ix
+            let px = std.num.min(px_start + ix, hmap_size - 1)
+            let pz = std.num.min(pz_start + iz, hmap_size - 1)
+            let elev = source.heightmap[pz * hmap_size + px]
+            let h = (elev - config.elev_min) / range * base
+
+            let wx = world_x_start + ix.to_f32() / verts_per_side.to_f32() * chunk_world_size
+            let wz = world_z_start + iz.to_f32() / verts_per_side.to_f32() * chunk_world_size
+
+            data.vertices[idx * 3] = wx
+            data.vertices[idx * 3 + 1] = h
+            data.vertices[idx * 3 + 2] = wz
+
+            data.texcoords[idx * 2] = (chunk_x.to_f32() + ix.to_f32() / verts_per_side.to_f32()) / grid_n.to_f32()
+            data.texcoords[idx * 2 + 1] = (chunk_z.to_f32() + iz.to_f32() / verts_per_side.to_f32()) / grid_n.to_f32()
+        }
+    }
+
+    for iz in 0..stride {
+        for ix in 0..stride {
+            let idx = iz * stride + ix
+            let px = std.num.min(px_start + ix, hmap_size - 1)
+            let pz = std.num.min(pz_start + iz, hmap_size - 1)
+
+            let h_left = if px >= 1 { source.heightmap[pz * hmap_size + (px - 1)] } else { source.heightmap[pz * hmap_size + px] }
+            let h_right = source.heightmap[pz * hmap_size + std.num.min(px + 1, hmap_size - 1)]
+            let h_back = if pz >= 1 { source.heightmap[(pz - 1) * hmap_size + px] } else { source.heightmap[pz * hmap_size + px] }
+            let h_front = source.heightmap[std.num.min(pz + 1, hmap_size - 1) * hmap_size + px]
+
+            let h_l = (h_left - config.elev_min) / range * base
+            let h_r = (h_right - config.elev_min) / range * base
+            let h_b = (h_back - config.elev_min) / range * base
+            let h_f = (h_front - config.elev_min) / range * base
+
+            let cell_size = chunk_world_size / verts_per_side.to_f32()
+            let nx = (h_l - h_r) / (2.0 * cell_size)
+            let nz = (h_b - h_f) / (2.0 * cell_size)
+            let ny: f32 = 1.0
+            let len = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
+
+            data.normals[idx * 3] = nx / len
+            data.normals[idx * 3 + 1] = ny / len
+            data.normals[idx * 3 + 2] = nz / len
+        }
+    }
+
+    let tri: u64 = 0
+    for iz in 0..verts_per_side {
+        for ix in 0..verts_per_side {
+            let v = iz * stride + ix
+            data.indices[tri * 3] = (v + stride).to_u16()
+            data.indices[tri * 3 + 1] = (v + 1).to_u16()
+            data.indices[tri * 3 + 2] = v.to_u16()
+            tri += 1
+            data.indices[tri * 3] = (v + stride).to_u16()
+            data.indices[tri * 3 + 1] = (v + stride + 1).to_u16()
+            data.indices[tri * 3 + 2] = (v + 1).to_u16()
+            tri += 1
+        }
+    }
+
+    let mesh = raylib.mesh_from_data(move data)
+    raylib.upload_mesh(mut mesh, false)
+    let model = raylib.load_model_from_mesh(move mesh)
+    raylib.set_model_material_shader(mut model, 0, shader)
+    model
+}
