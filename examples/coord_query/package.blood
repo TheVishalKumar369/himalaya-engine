@@ -1,0 +1,9 @@
+Package {
+    name: "coord_query"
+    version: "0.2.0"
+    entry: "coord_query.main"
+    deps: [
+        Dep { name: "himalaya_engine" }
+        Dep { name: "raylib", allow_ffi: true }
+    ]
+}

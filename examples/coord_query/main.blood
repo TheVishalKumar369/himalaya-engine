@@ -1,0 +1,197 @@
+namespace coord_query
+
+// Headless coordinate conversion query tool.
+//
+// Reads a JSON file of test points, runs geodetic-to-ECEF and
+// ECEF-to-geodetic conversions, and writes results to a JSON file
+// for independent validation against pyproj.
+//
+// Usage:
+//   coord_query <input.json> <output.json>
+//
+// Input JSON format (array of objects):
+//   [{"lat": 27.9881, "lon": 86.9250, "h": 8848.86}, ...]
+//
+// Output JSON format (array of objects):
+//   [{"lat": ..., "lon": ..., "h": ...,
+//     "ecef_x": ..., "ecef_y": ..., "ecef_z": ...,
+//     "inv_lat": ..., "inv_lon": ..., "inv_h": ...,
+//     "valid": true/false, "error": "..."}, ...]
+
+pub fn main() {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 2 {
+            std.sys.Stdio.eprintln("Usage: coord_query <input.json> <output.json>")
+            std.sys.Stdio.eprintln("")
+            std.sys.Stdio.eprintln("Converts geodetic coordinates to ECEF and back.")
+            std.sys.Stdio.eprintln("Input: JSON array of {lat, lon, h} objects.")
+            std.sys.Stdio.eprintln("Output: JSON with forward, inverse, and validation results.")
+            return
+        }
+
+        let input_path = args[0]
+        let output_path = args[1]
+
+        std.sys.Stdio.eprintln("=== HIMALAYA Engine — Coordinate Query ===")
+        std.sys.Stdio.eprintln("")
+
+        let raw = try { std.sys.Fs.read(input_path)? } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("ERROR: Cannot read input file: $input_path")
+                return
+            }
+        }
+
+        let input_text = try { std.text.from_utf8(raw)? } catch {
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("ERROR: Input file is not valid UTF-8")
+                return
+            }
+        }
+
+        let doc = try { std.json.Doc.parse(input_text)? } catch {
+            std.json.Bad { .. } => {
+                std.sys.Stdio.eprintln("ERROR: Invalid JSON in $input_path")
+                return
+            }
+        }
+
+        let root = doc.root()
+        let count: u64 = 0
+
+        let out = std.json.Writer.new()
+        out.begin_array()
+
+        let elems = root.elems()
+        while elems.next(root) is .Some(item) {
+            count += 1
+            process_point(item, mut out)
+        }
+
+        out.end_array()
+        let json_str = out.finish()
+
+        let json_len = std.text.len(json_str)
+        let bytes: Vec<u8> = []
+        for i in 0..json_len {
+            bytes.push(std.text.byte(json_str, i))
+        }
+        bytes.push(10)
+
+        try { std.sys.Fs.write(output_path, bytes)? } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("ERROR: Cannot write output file: $output_path")
+                return
+            }
+        }
+
+        std.sys.Stdio.eprintln("Processed $count points.")
+        std.sys.Stdio.eprintln("Wrote results to $output_path")
+        std.sys.Stdio.eprintln("No graphical context was used.")
+    }
+}
+
+priv fn process_point(item: std.json.DocNode, mut out: std.json.Writer) {
+    let lat_node = match item.get("lat") {
+        .Some(n) => n
+        .None => {
+            write_error(mut out, "missing lat field")
+            return
+        }
+    }
+    let lat = match lat_node.as_f64() {
+        .Some(v) => v
+        .None => {
+            write_error(mut out, "lat is not a number")
+            return
+        }
+    }
+
+    let lon_node = match item.get("lon") {
+        .Some(n) => n
+        .None => {
+            write_error(mut out, "missing lon field")
+            return
+        }
+    }
+    let lon = match lon_node.as_f64() {
+        .Some(v) => v
+        .None => {
+            write_error(mut out, "lon is not a number")
+            return
+        }
+    }
+
+    let h_node = match item.get("h") {
+        .Some(n) => n
+        .None => {
+            write_error(mut out, "missing h field")
+            return
+        }
+    }
+    let h = match h_node.as_f64() {
+        .Some(v) => v
+        .None => {
+            write_error(mut out, "h is not a number")
+            return
+        }
+    }
+
+    let validation = himalaya_engine.validate_geodetic(lat, lon, h)
+    match validation {
+        .Valid => {}
+        _ => {
+            let msg = himalaya_engine.coord_validation_message(validation)
+            out.begin_object()
+            out.key("lat")
+            out.f64(lat)
+            out.key("lon")
+            out.f64(lon)
+            out.key("h")
+            out.f64(h)
+            out.key("valid")
+            out.bool(false)
+            out.key("error")
+            out.str(msg)
+            out.end_object()
+            return
+        }
+    }
+
+    let geo = himalaya_engine.geodetic_coord(lat, lon, h)
+    let ecef = himalaya_engine.geodetic_to_ecef(geo)
+    let back = himalaya_engine.ecef_to_geodetic(ecef)
+
+    out.begin_object()
+    out.key("lat")
+    out.f64(lat)
+    out.key("lon")
+    out.f64(lon)
+    out.key("h")
+    out.f64(h)
+    out.key("ecef_x")
+    out.f64(himalaya_engine.ecef_x(ecef))
+    out.key("ecef_y")
+    out.f64(himalaya_engine.ecef_y(ecef))
+    out.key("ecef_z")
+    out.f64(himalaya_engine.ecef_z(ecef))
+    out.key("inv_lat")
+    out.f64(himalaya_engine.geodetic_lat(back))
+    out.key("inv_lon")
+    out.f64(himalaya_engine.geodetic_lon(back))
+    out.key("inv_h")
+    out.f64(himalaya_engine.geodetic_height(back))
+    out.key("valid")
+    out.bool(true)
+    out.end_object()
+}
+
+priv fn write_error(mut out: std.json.Writer, msg: str) {
+    out.begin_object()
+    out.key("valid")
+    out.bool(false)
+    out.key("error")
+    out.str(msg)
+    out.end_object()
+}

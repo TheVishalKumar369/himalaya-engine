@@ -1,4 +1,4 @@
 Workspace {
-    members: ["raylib-blood", "raylib-blood/examples", "engine", "examples/nepal_viewer", "examples/hgt_query", "examples/hello_terrain", "examples/terrain_info"]
+    members: ["raylib-blood", "raylib-blood/examples", "engine", "examples/nepal_viewer", "examples/hgt_query", "examples/hello_terrain", "examples/terrain_info", "examples/coord_query"]
     toolchain: "0.0.23"
 }
