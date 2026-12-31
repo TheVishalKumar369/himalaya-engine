@@ -38,6 +38,16 @@ else
 fi
 
 echo ""
+echo "=== Python validation tests ==="
+if python3 -m unittest test_validation -v 2>&1; then
+    echo "PASS: validation tests"
+    PASS=$((PASS + 1))
+else
+    echo "FAIL: validation tests"
+    FAIL=$((FAIL + 1))
+fi
+
+echo ""
 echo "=== Blood HGT parity tests ==="
 mkdir -p build
 if blood build hgt_query.main -o build/hgt_query 2>&1; then
@@ -68,6 +78,16 @@ if blood build nepal_viewer.main -o build/nepal_viewer 2>&1; then
     PASS=$((PASS + 1))
 else
     echo "FAIL: nepal_viewer build"
+    FAIL=$((FAIL + 1))
+fi
+
+echo ""
+echo "=== Blood build (hello_terrain) ==="
+if blood build hello_terrain.main -o build/hello_terrain 2>&1; then
+    echo "PASS: hello_terrain builds ($(stat -c%s build/hello_terrain) bytes)"
+    PASS=$((PASS + 1))
+else
+    echo "FAIL: hello_terrain build"
     FAIL=$((FAIL + 1))
 fi
 

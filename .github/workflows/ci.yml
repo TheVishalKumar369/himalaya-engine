@@ -23,6 +23,8 @@ jobs:
         run: python3 -m unittest test_reference -v
       - name: Run process_terrain regression tests
         run: python3 -m unittest test_process_terrain -v
+      - name: Run validation tests
+        run: python3 -m unittest test_validation -v
 
   blood-check:
     name: Blood type check and build
@@ -56,8 +58,12 @@ jobs:
           BLOOD_TOOLCHAIN: "0.0.23"
       - name: Build hgt_query
         run: |
-          mkdir -p build
           blood build hgt_query.main -o build/hgt_query
+        env:
+          BLOOD_TOOLCHAIN: "0.0.23"
+      - name: Build hello_terrain
+        run: |
+          blood build hello_terrain.main -o build/hello_terrain
         env:
           BLOOD_TOOLCHAIN: "0.0.23"
 
