@@ -1,3 +1,7 @@
+[![HIMALAYA Engine](docs/media/ridge.svg)](README.md)
+
+[Home](README.md)  ·  [Architecture](ARCHITECTURE.md)  ·  **Accuracy**  ·  [Data policy](DATA_POLICY.md)  ·  [Validation](SCIENTIFIC_VALIDATION.md)  ·  [Contribute](CONTRIBUTING.md)
+
 # Accuracy Statement — HIMALAYA Engine v0.1.0-alpha
 
 ## Current Status: UNVALIDATED

@@ -1,3 +1,7 @@
+[![HIMALAYA Engine](docs/media/ridge.svg)](README.md)
+
+[Home](README.md)  ·  **Architecture**  ·  [Accuracy](ACCURACY.md)  ·  [Data policy](DATA_POLICY.md)  ·  [Validation](SCIENTIFIC_VALIDATION.md)  ·  [Contribute](CONTRIBUTING.md)
+
 # Architecture — HIMALAYA Engine
 
 ## Overview
@@ -43,6 +47,8 @@ Native HGT path (no Python required):
 ```
 
 ## Source/Render Separation
+
+![The source profile stays fixed as the displayed profile scales from 1× to 1.5×.](docs/media/elevation.svg)
 
 The core architectural invariant: **rendering modifications never alter scientific data**.
 

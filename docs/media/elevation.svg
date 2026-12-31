@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="366" viewBox="0 0 1200 366" role="img" aria-label="Illustrative elevation profile showing vertical exaggeration in the renderer only">
+<title>Illustrative elevation profile showing vertical exaggeration in the renderer only</title>
+<defs>
+<radialGradient id="air"><stop stop-color="#b32317"/><stop offset=".43" stop-color="#51100f"/><stop offset="1" stop-color="#0b090c"/></radialGradient>
+<radialGradient id="fire"><stop stop-color="#ffdb99"/><stop offset=".12" stop-color="#ff6b3f"/><stop offset="1" stop-color="#ff2c09" stop-opacity="0"/></radialGradient>
+<linearGradient id="fade"><stop stop-color="#0b090c"/><stop offset=".35" stop-color="#0b090c"/><stop offset=".6" stop-color="#0b090c" stop-opacity="0"/></linearGradient>
+<linearGradient id="edge"><stop stop-color="#831f1a"/><stop offset=".45" stop-color="#ff7350"/><stop offset=".7" stop-color="#ffdeac"/><stop offset="1" stop-color="#fa442c"/></linearGradient>
+</defs>
+<style>text{font-family:'Courier New',monospace;fill:#f6e5d5}.serif{font-family:Georgia,'Times New Roman',serif} @media (prefers-reduced-motion:no-preference){@keyframes lift{0%,18%,100%{transform:scaleY(1)}55%,73%{transform:scaleY(1.5)}}.rise{animation:lift 7s ease-in-out infinite}}</style>
+<rect width="1200" height="366" fill="#0b090c"/>
+<text x="51" y="52" font-size="18" letter-spacing="3" style="fill:#ff9272">SOURCE ELEVATION</text>
+<text x="652" y="52" font-size="18" letter-spacing="3" style="fill:#ff9272">RENDERED PROFILE</text>
+<path d="M600 34V344" fill="none" stroke="#402625" stroke-width="1" />
+<path d="M51 110h495" fill="none" stroke="#362026" stroke-width="1" />
+<path d="M51 160h495" fill="none" stroke="#362026" stroke-width="1" />
+<path d="M51 210h495" fill="none" stroke="#362026" stroke-width="1" />
+<path d="M51 260h495" fill="none" stroke="#362026" stroke-width="1" />
+<g transform="translate(51 260)"><path d="M0 0 L0 -14 44 -22 76 -43 116 -33 155 -62 196 -46 244 -100 282 -65 316 -79 369 -38 416 -57 458 -24 495 -13 V0Z" fill="#3c191a" stroke="#88574d" stroke-dasharray="5 5"/><g ><path d="M0 0 L0 -14 44 -22 76 -43 116 -33 155 -62 196 -46 244 -100 282 -65 316 -79 369 -38 416 -57 458 -24 495 -13 V0Z" stroke="url(#edge)" stroke-width="2.8" fill="#b5321a" fill-opacity=".28" vector-effect="non-scaling-stroke"/><path d="M244 0V-100" stroke="#eca28b" stroke-dasharray="4 4"/><circle cx="244" cy="-100" r="5" fill="#ffe1ba"/></g></g><path d="M652 110h495" fill="none" stroke="#362026" stroke-width="1" />
+<path d="M652 160h495" fill="none" stroke="#362026" stroke-width="1" />
+<path d="M652 210h495" fill="none" stroke="#362026" stroke-width="1" />
+<path d="M652 260h495" fill="none" stroke="#362026" stroke-width="1" />
+<g transform="translate(652 260)"><path d="M0 0 L0 -14 44 -22 76 -43 116 -33 155 -62 196 -46 244 -100 282 -65 316 -79 369 -38 416 -57 458 -24 495 -13 V0Z" fill="#3c191a" stroke="#88574d" stroke-dasharray="5 5"/><g class="rise" transform="scale(1 1.5)"><path d="M0 0 L0 -14 44 -22 76 -43 116 -33 155 -62 196 -46 244 -100 282 -65 316 -79 369 -38 416 -57 458 -24 495 -13 V0Z" stroke="url(#edge)" stroke-width="2.8" fill="#b5321a" fill-opacity=".28" vector-effect="non-scaling-stroke"/><path d="M244 0V-100" stroke="#eca28b" stroke-dasharray="4 4"/><circle cx="244" cy="-100" r="5" fill="#ffe1ba"/></g></g><text x="51" y="315" font-size="25" letter-spacing="0" >Queries keep the original value.</text>
+<text x="652" y="315" font-size="25" letter-spacing="0" >The view scales from 1× to 1.5×.</text>
+
+</svg>

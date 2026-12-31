@@ -1,3 +1,7 @@
+[![HIMALAYA Engine](docs/media/ridge.svg)](README.md)
+
+[Home](README.md)  ·  [Architecture](ARCHITECTURE.md)  ·  [Accuracy](ACCURACY.md)  ·  **Data policy**  ·  [Validation](SCIENTIFIC_VALIDATION.md)  ·  [Contribute](CONTRIBUTING.md)
+
 # Data Policy
 
 ## Principles

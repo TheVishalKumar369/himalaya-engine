@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="110" viewBox="0 0 1200 110" role="img" aria-label="HIMALAYA Engine">
+<title>HIMALAYA Engine</title>
+<defs>
+<radialGradient id="air"><stop stop-color="#b32317"/><stop offset=".43" stop-color="#51100f"/><stop offset="1" stop-color="#0b090c"/></radialGradient>
+<radialGradient id="fire"><stop stop-color="#ffdb99"/><stop offset=".12" stop-color="#ff6b3f"/><stop offset="1" stop-color="#ff2c09" stop-opacity="0"/></radialGradient>
+<linearGradient id="fade"><stop stop-color="#0b090c"/><stop offset=".35" stop-color="#0b090c"/><stop offset=".6" stop-color="#0b090c" stop-opacity="0"/></linearGradient>
+<linearGradient id="edge"><stop stop-color="#831f1a"/><stop offset=".45" stop-color="#ff7350"/><stop offset=".7" stop-color="#ffdeac"/><stop offset="1" stop-color="#fa442c"/></linearGradient>
+</defs>
+<style>text{font-family:'Courier New',monospace;fill:#f6e5d5}.serif{font-family:Georgia,'Times New Roman',serif} @media (prefers-reduced-motion:no-preference){@keyframes orbit{to{transform:rotate(360deg)}}.orbit{animation:orbit 22s linear infinite}@keyframes glow{50%{opacity:.52}}.glow{animation:glow 6s ease-in-out infinite}}</style>
+<rect width="1200" height="110" fill="#0b090c"/>
+<g transform="translate(85 55)"><circle r="101.39999999999999" fill="url(#air)"/><circle class="glow" r="46.800000000000004" fill="url(#fire)"/><circle r="26" fill="#10090c" stroke="url(#edge)" stroke-width="2"/><g class="orbit"><circle cx="26" r="10.4" fill="url(#fire)"/><circle cx="26" r="2.5" fill="#fff3cc"/></g></g><text x="150" y="67" font-size="37" letter-spacing="5" class="serif">HIMALAYA</text>
+<text x="421" y="65" font-size="20" letter-spacing="7" style="fill:#ff8369">ENGINE</text>
+<path d="M585 135Q770 -50 920 47T1240 -12" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 138Q770 -44 920 51T1240 -7" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 141Q770 -38 920 55T1240 -2" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 144Q770 -32 920 59T1240 3" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 147Q770 -26 920 63T1240 8" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 150Q770 -20 920 67T1240 13" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 153Q770 -14 920 71T1240 18" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 156Q770 -8 920 75T1240 23" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 159Q770 -2 920 79T1240 28" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 162Q770 4 920 83T1240 33" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 165Q770 10 920 87T1240 38" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 168Q770 16 920 91T1240 43" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 171Q770 22 920 95T1240 48" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 174Q770 28 920 99T1240 53" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 177Q770 34 920 103T1240 58" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 180Q770 40 920 107T1240 63" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 183Q770 46 920 111T1240 68" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 186Q770 52 920 115T1240 73" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 189Q770 58 920 119T1240 78" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 192Q770 64 920 123T1240 83" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 195Q770 70 920 127T1240 88" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 198Q770 76 920 131T1240 93" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 201Q770 82 920 135T1240 98" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+<path d="M585 204Q770 88 920 139T1240 103" fill="none" stroke="#c53725" stroke-width="1.1" opacity=".7"/>
+
+</svg>

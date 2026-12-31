@@ -1,18 +1,24 @@
-# HIMALAYA Engine
+# ![HIMALAYA Engine](docs/media/himalaya.svg)
 
-**An open-source 3D geospatial engine built in Blood, starting with the geography of Nepal.**
+<p align="center"><em>A country, written in numbers. A world, written in Blood.</em></p>
+
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> &nbsp; · &nbsp;
+  <a href="#working-examples">Examples</a> &nbsp; · &nbsp;
+  <a href="ARCHITECTURE.md">Architecture</a> &nbsp; · &nbsp;
+  <a href="ACCURACY.md">Accuracy</a> &nbsp; · &nbsp;
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
 
 https://github.com/user-attachments/assets/fb36e5e2-8c9f-401e-aca9-0554d4bcb22a
 
-*A country, written in numbers. A world, written in Blood.*
+HIMALAYA is an open-source 3D geospatial engine written in [Blood](https://blood-lang.org/). The trailer shows a fictional landscape. The [Nepal viewer](#quick-start) lets you explore elevation data from the Annapurna range.
 
-The film uses an imagined landscape. To explore real elevation data from the Annapurna region, [run the Nepal viewer](#quick-start).
-
-> **Status: v0.1.0-alpha** — Early development preview. The engine renders real-world elevation data with interactive navigation, geographic coordinate display, and elevation queries. Scientific accuracy is unvalidated. Not production-ready.
+> **v0.1.0-alpha** · Early development preview. Elevations have not been independently field-validated. [See limitations](#scientific-limitations).
 
 ## What Is HIMALAYA Engine?
 
-HIMALAYA Engine is a reusable 3D terrain engine for loading, querying, and rendering real-world elevation data. It is extracted from a private game project but is fully independent — any Blood developer can use the engine library to build their own geospatial application.
+Load terrain, fly over a ridge, and click a point to inspect its coordinates and elevation. The engine began as part of a private game project. You can now use it independently in your own Blood applications.
 
 The engine currently covers a pilot region in the Annapurna range of Nepal (28.2–28.7°N, 83.6–84.1°E), with architecture designed for future multi-tile streaming across larger regions.
 
@@ -169,6 +175,8 @@ himalaya-engine/
 
 ### Source vs. Render Terrain
 
+![Illustration of a terrain profile at fixed source elevation while render exaggeration varies from 1× to 1.5×.](docs/media/elevation.svg)
+
 The engine strictly separates measured data from visual representation:
 
 - **Source terrain** holds original elevations in meters. Geographic queries always return source values.
@@ -322,3 +330,5 @@ Engine source code is licensed under the [Apache License 2.0](LICENSE).
 Geographic datasets are not included in this repository and carry their
 own terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
 [DATA_POLICY.md](DATA_POLICY.md) for details.
+
+[Quick start](#quick-start) · [Data policy](DATA_POLICY.md) · [Scientific validation](SCIENTIFIC_VALIDATION.md)

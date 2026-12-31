@@ -1,3 +1,7 @@
+[![HIMALAYA Engine](docs/media/ridge.svg)](README.md)
+
+[Home](README.md)  ·  [Architecture](ARCHITECTURE.md)  ·  [Accuracy](ACCURACY.md)  ·  [Data policy](DATA_POLICY.md)  ·  [Validation](SCIENTIFIC_VALIDATION.md)  ·  **Contribute**
+
 # Contributing to HIMALAYA Engine
 
 Thank you for your interest in contributing.
