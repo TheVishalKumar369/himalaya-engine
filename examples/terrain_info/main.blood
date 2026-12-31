@@ -1,0 +1,157 @@
+namespace terrain_info
+
+pub fn main() {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 1 {
+            std.sys.Stdio.eprintln("Usage: terrain_info <metadata.json> [--query <lat> <lon>]")
+            std.sys.Stdio.eprintln("")
+            std.sys.Stdio.eprintln("Loads terrain metadata and heightmap without a graphical window.")
+            std.sys.Stdio.eprintln("Heightmap (.raw) and mask (.mask) are derived from the JSON path.")
+            return
+        }
+
+        let meta_path = args[0]
+
+        let query_lat: f64 = 0.0
+        let query_lon: f64 = 0.0
+        let has_query = false
+
+        if args.len() >= 4 && args[1] == "--query" {
+            let lat_parsed = try { std.num.parse_f64(args[2])? } catch {
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("Invalid latitude: ${args[2]}")
+                    return
+                }
+            }
+            let lon_parsed = try { std.num.parse_f64(args[3])? } catch {
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("Invalid longitude: ${args[3]}")
+                    return
+                }
+            }
+            query_lat = lat_parsed
+            query_lon = lon_parsed
+            has_query = true
+        }
+
+        std.sys.Stdio.eprintln("=== HIMALAYA Engine — Terrain Info ===")
+        std.sys.Stdio.eprintln("")
+
+        let meta = try { himalaya_engine.load_dataset_metadata(meta_path)? } catch {
+            himalaya_engine.MetadataError { message } => {
+                std.sys.Stdio.eprintln("ERROR: $message")
+                return
+            }
+        }
+
+        let bounds = himalaya_engine.metadata_bounds(meta)
+        let grid_size = himalaya_engine.metadata_grid_size(meta)
+        let elev_min = himalaya_engine.metadata_elev_min(meta)
+        let elev_max = himalaya_engine.metadata_elev_max(meta)
+        let void_count = himalaya_engine.metadata_void_count(meta)
+        let total_pixels = grid_size * grid_size
+        let valid_count = total_pixels - void_count
+        let validation = himalaya_engine.metadata_validation(meta)
+
+        let south = himalaya_engine.bounds_south(bounds)
+        let north = himalaya_engine.bounds_north(bounds)
+        let west = himalaya_engine.bounds_west(bounds)
+        let east = himalaya_engine.bounds_east(bounds)
+
+        std.sys.Stdio.eprintln("Metadata:     $meta_path")
+        std.sys.Stdio.eprintln("Grid size:    ${grid_size}x${grid_size} ($total_pixels pixels)")
+
+        let emin_s = std.text.fmt_f64_fixed_ties_even(elev_min.to_f64(), 1)
+        let emax_s = std.text.fmt_f64_fixed_ties_even(elev_max.to_f64(), 1)
+        std.sys.Stdio.eprintln("Elev range:   ${emin_s}m to ${emax_s}m")
+
+        let south_s = himalaya_engine.format_lat(south, 4)
+        let north_s = himalaya_engine.format_lat(north, 4)
+        let west_s = himalaya_engine.format_lon(west, 4)
+        let east_s = himalaya_engine.format_lon(east, 4)
+        std.sys.Stdio.eprintln("Bounds:       $south_s to $north_s, $west_s to $east_s")
+
+        let height_deg = himalaya_engine.bounds_height_deg(bounds)
+        let width_deg = himalaya_engine.bounds_width_deg(bounds)
+        let mid_lat = (south + north) / 2.0
+        let ns_m = height_deg * himalaya_engine.m_per_deg_lat(mid_lat)
+        let ew_m = width_deg * himalaya_engine.m_per_deg_lon(mid_lat)
+        let ns_km = std.text.fmt_f64_fixed_ties_even(ns_m / 1000.0, 2)
+        let ew_km = std.text.fmt_f64_fixed_ties_even(ew_m / 1000.0, 2)
+        std.sys.Stdio.eprintln("Extent:       ${ns_km}km NS x ${ew_km}km EW")
+
+        let cell_ns = ns_m / grid_size.to_f64()
+        let cell_s = std.text.fmt_f64_fixed_ties_even(cell_ns, 1)
+        std.sys.Stdio.eprintln("Cell size:    ~${cell_s}m")
+
+        std.sys.Stdio.eprintln("Valid pixels: $valid_count")
+        std.sys.Stdio.eprintln("Void pixels:  $void_count")
+        std.sys.Stdio.eprintln("Registration: pixel-is-area")
+        std.sys.Stdio.eprintln("Validation:   $validation")
+
+        if has_query {
+            std.sys.Stdio.eprintln("")
+            if !himalaya_engine.bounds_contains(bounds, query_lat, query_lon) {
+                let coord = himalaya_engine.format_coord(query_lat, query_lon, 5)
+                std.sys.Stdio.eprintln("Query point $coord is outside dataset bounds.")
+                return
+            }
+
+            let base = strip_json_ext(meta_path.clone())
+            let raw_path = "$base.raw"
+            let mask_path = "$base.mask"
+
+            let world_size: f32 = 800.0
+            let grid_n: u64 = 4
+
+            let source = try { himalaya_engine.load_source_terrain_validated(
+                raw_path, mask_path, meta, world_size, grid_n
+            )? } catch {
+                himalaya_engine.TerrainError { message } => {
+                    std.sys.Stdio.eprintln("ERROR loading terrain: $message")
+                    return
+                }
+            }
+
+            let config = himalaya_engine.source_terrain_config(source)
+            let wx = himalaya_engine.geo_to_world_x(query_lon, config)
+            let wz = himalaya_engine.geo_to_world_z(query_lat, config)
+            let result = himalaya_engine.source_elevation_bilinear(source, wx, wz)
+
+            let coord = himalaya_engine.format_coord(query_lat, query_lon, 5)
+            if himalaya_engine.source_elev_valid(result) {
+                let elev = himalaya_engine.source_elev_height(result)
+                let elev_s = std.text.fmt_f64_fixed_ties_even(elev.to_f64(), 1)
+                std.sys.Stdio.eprintln("Query:        $coord")
+                std.sys.Stdio.eprintln("Elevation:    ${elev_s}m (processed grid, bilinear)")
+            } else {
+                std.sys.Stdio.eprintln("Query:        $coord")
+                std.sys.Stdio.eprintln("Elevation:    NoData (void pixel)")
+            }
+        }
+
+        std.sys.Stdio.eprintln("")
+        std.sys.Stdio.eprintln("No graphical context was used.")
+    }
+}
+
+priv fn strip_json_ext(move path: str) -> str {
+    let len = std.text.len(path)
+    if len >= 5 &&
+       std.text.byte(path, len - 5) == 46 &&
+       std.text.byte(path, len - 4) == 106 &&
+       std.text.byte(path, len - 3) == 115 &&
+       std.text.byte(path, len - 2) == 111 &&
+       std.text.byte(path, len - 1) == 110 {
+        let bytes: Vec<u8> = []
+        for i in 0..(len - 5) {
+            bytes.push(std.text.byte(path, i))
+        }
+        let result = try { std.text.from_utf8(bytes)? } catch {
+            std.Malformed { .. } => { return path }
+        }
+        return result
+    }
+    path
+}

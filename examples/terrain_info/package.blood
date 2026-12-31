@@ -1,0 +1,9 @@
+Package {
+    name: "terrain_info"
+    version: "0.2.0"
+    entry: "terrain_info.main"
+    deps: [
+        Dep { name: "himalaya_engine" }
+        Dep { name: "raylib", allow_ffi: true }
+    ]
+}
