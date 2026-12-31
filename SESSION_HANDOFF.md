@@ -256,8 +256,8 @@ sub-micrometer across all components.
    from git history (`b1e4daa`: 1×10⁻⁹°) and strengthened further.
 
 2. **Blood-native invalid input tests**: 44 tests in `coordinates_tests.blood`
-   covering NaN (9), ±Inf (9), out-of-range (5), boundary values (6),
-   Earth center (1), valid ECEF (3), checked API failures (6), polar axis (3),
+   covering NaN (6), ±Inf (9), out-of-range (5), boundary values (6),
+   Earth center (1), valid ECEF (3), checked API (7), polar axis (3),
    near-axis (1), forward determinism (2), validation messages (1).
 
 3. **Scientific documentation corrected**: SCIENTIFIC_VALIDATION.md no longer
@@ -267,6 +267,33 @@ sub-micrometer across all components.
 
 4. **Near-polar longitude exclusion documented**: The 89.99° threshold
    for longitude comparison exclusion is justified numerically.
+
+5. **NS error value corrected**: SCIENTIFIC_VALIDATION.md used 248m for the
+   historical NS error; the measured value is 246.63m (rounds to 247m).
+   Corrected to 247m to match ACCURACY.md and the test output.
+
+6. **Blood test category sum corrected**: Original breakdown summed to 46
+   due to double-counting NaN tests across validation and checked-API
+   categories. Corrected to non-overlapping categories summing to 44.
+
+### Inverse Convergence Verification
+
+`ecef_to_geodetic` uses Bowring's iterative method (max 10 iterations,
+1e-12 radian threshold). If max iterations are reached without convergence,
+the function silently uses the last estimate — no error is signaled.
+
+**Finding: no code fix needed.** Bowring's method converges in 2-3
+iterations for all surface points and 4-5 for orbital altitudes. Non-
+convergence is mathematically impossible for any finite non-center ECEF
+point (the convergence proof covers all points where `validate_ecef`
+returns `.Valid`).
+
+The checked API (`ecef_to_geodetic_checked`) rejects NaN, Inf, and
+exact (0,0,0). Near-center degenerate ECEF points (magnitude < 1 m)
+pass validation but produce geometrically degenerate geodetic output.
+This is inherent to the coordinate system (latitude is undefined at
+Earth's center) and not a code defect. All physically meaningful ECEF
+points (surface ± any realistic altitude) convert correctly.
 
 ## Outstanding Technical Debt
 

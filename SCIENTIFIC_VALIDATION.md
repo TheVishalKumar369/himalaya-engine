@@ -56,11 +56,11 @@ that is correct at all latitudes simultaneously.
 
 | Metric | Before (constant 111320) | After (ellipsoidal) |
 |--------|--------------------------|---------------------|
-| NS full-tile error | 248 m | <0.01 m |
+| NS full-tile error | 247 m | <0.01 m |
 | EW centre error | 37 m | 0.04 m |
 | EW edge error | 151 m | 116 m |
 
-The previous 248m NS error was a formula error (using spherical
+The previous 247m NS error was a formula error (using spherical
 approximation instead of ellipsoidal). The ellipsoidal formula reduces
 the NS full-tile residual to below measurement resolution (<0.01 m).
 
