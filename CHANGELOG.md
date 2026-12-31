@@ -2,6 +2,29 @@
 
 All notable changes to HIMALAYA Engine are documented here.
 
+## [Unreleased] - Third Correction Pass
+
+### Fixed
+- Validity mask propagation: source_elevation_m() and source_elevation_bilinear() now use bilinear interpolation with void/NoData propagation — invalid samples cannot silently become zero-meter measurements
+- Grid registration: half-cell offset correction for pixel-is-area registration — mesh vertices placed at pixel centers (~54m shift for 512-grid)
+- Elevation queries use bilinear interpolation matching the mesh geometry (was nearest-neighbor with integer truncation)
+- Terrain picking reports validity at intersection point
+- nepal_viewer HUD displays NoData status for camera and pick elevations
+
+### Added
+- source_elevation_bilinear(): bilinear interpolation with explicit validity, out-of-bounds detection, and void propagation
+- TerrainHit.valid field for validity-aware terrain picking
+- 41 comprehensive validation tests: multi-tile boundaries, negative elevations, valid zero elevation, NoData propagation, missing tiles, malformed datasets, coordinate round trips, grid registration, exaggeration invariance
+- Local CI verification script (scripts/verify_local.sh)
+- hello_terrain build in CI workflow and test script
+- Precision analysis in ARCHITECTURE.md
+
+### Changed
+- source_elevation_m() uses bilinear interpolation with half-cell offset (was nearest-neighbor)
+- source_elevation_checked() delegates to source_elevation_bilinear()
+- Mesh vertex positions corrected for pixel-is-area registration
+- Test suite expanded from 21 to 62 Python tests
+
 ## [Unreleased] - Second Correction Pass
 
 ### Fixed

@@ -5,7 +5,7 @@
 Branch: `feature/engine-foundation`
 Latest commit: See `git log --oneline -5`
 Engine version: v0.1.0-alpha
-Status: Second correction pass complete. All P0 fixes applied.
+Status: Third correction pass complete. All scientific correctness fixes applied.
 
 ## Build
 
@@ -31,25 +31,23 @@ cd raylib-blood && make fetch && make backend && cd ..
 ./build/nepal_viewer
 ```
 
-## Second Correction Pass (This Session)
+## Third Correction Pass (This Session)
 
-### P0 Fixes Applied
-1. **Coordinate formatting**: Replaced integer-truncation formatting with `fmt_f64_fixed_ties_even` — preserves leading zeros (84.00500)
-2. **Validity mask**: Terrain loader reads `.mask` file, validates dimensions, distinguishes void from zero-elevation
-3. **Terrain picking**: Adaptive coarse march + 16-step binary search refinement (was fixed 1.0-unit steps)
-4. **Input validation**: `load_source_terrain_validated` now fails with `TerrainError` on truncated/empty heightmaps, mismatched masks
-5. **Native HGT integration**: nepal_viewer loads N28E083 + N28E084 tiles, displays native-resolution elevation
-6. **ElevationService**: Multi-tile HGT container for querying across adjacent tiles
+### Scientific Fixes
+1. **Validity mask propagation**: `source_elevation_bilinear()` propagates void/NoData through interpolation weights — invalid samples cannot silently become zero-meter measurements
+2. **Grid registration**: Half-cell offset correction for pixel-is-area registration — mesh vertices placed at pixel centers (~54m shift for 512-grid)
+3. **Bilinear interpolation**: `source_elevation_m()` and `source_elevation_bilinear()` use bilinear interpolation matching the mesh geometry (was nearest-neighbor with integer truncation)
+4. **Terrain picking validity**: `pick_terrain()` reports validity at intersection point via `TerrainHit.valid`
+5. **HUD void display**: nepal_viewer shows "NoData" for camera/pick elevations over void terrain
 
-### P2 Features Added
-7. **Synthetic demo**: `examples/hello_terrain/` — procedural terrain from noise, no downloads required
-8. **Formatting functions**: `format_lat`, `format_lon`, `format_coord`, `format_elevation` in geospatial.blood
-9. **TerrainMode enum**: Scientific/Visualization distinction
-10. **Source invariance test**: Verifies elevation queries are independent of exaggeration
+### Test Expansion
+6. **41 new validation tests**: multi-tile boundaries, negative elevations, valid zero elevation, NoData propagation, missing tiles, malformed datasets, coordinate round trips, grid registration, exaggeration invariance, end-to-end processing
+7. **Total test count**: 62 Python tests + 16 Blood parity readings
 
-### CI Status
-- GitHub Actions workflow pushed and correct (3 jobs: python-tests, blood-check, parity-tests)
-- **BLOCKED**: Account billing lock prevents job execution — workflow is correct but can't run
+### CI and Tooling
+8. **CI updated**: hello_terrain build and validation tests added to workflow
+9. **Local verification**: `scripts/verify_local.sh` runs all CI checks locally
+10. **CI still blocked**: Account billing lock prevents GitHub Actions execution
 
 ## Test Results (Local)
 
@@ -58,43 +56,65 @@ cd raylib-blood && make fetch && make backend && cd ..
 | Blood type check | PASS |
 | Python reference tests | 9/9 PASS |
 | Process terrain regression | 12/12 PASS |
+| Validation tests | 41/41 PASS |
 | Blood HGT parity | 16/16 PASS |
 | nepal_viewer build | PASS |
 | hgt_query build | PASS |
 | hello_terrain build | PASS |
 
-## Key Files Changed
+## Visual Verification
+
+| Check | Status |
+|-------|--------|
+| hello_terrain renders synthetic terrain | VERIFIED (screenshot) |
+| nepal_viewer renders Annapurna range | VERIFIED (screenshot) |
+| HUD shows source/render elevation separately | VERIFIED |
+| Geographic coordinates display correctly | VERIFIED (28.38000N, 83.80000E) |
+| Snow, fog, atmospheric effects | VERIFIED |
+| 60 FPS on Intel HD 630 | VERIFIED |
+| Fresh-clone build (all 3 examples) | VERIFIED |
+| Fresh-clone Python tests (62/62) | VERIFIED |
+
+## Key Files Changed (This Session)
 
 | File | Change |
 |------|--------|
-| engine/geospatial.blood | format_lat/lon/coord/elevation, TerrainMode enum |
-| engine/terrain.blood | Validity mask, SourceElevation, TerrainError, synthetic_source_terrain, improved picking |
-| engine/hgt.blood | ElevationService multi-tile container |
-| examples/nepal_viewer/main.blood | Native HGT integration, fixed coordinate display |
-| examples/hello_terrain/ | New synthetic offline demo |
-| .github/workflows/ci.yml | Fixed installer flag, added workflow_dispatch |
-| datasets/nepal/annapurna_512_u16.json | Committed metadata with provenance |
+| engine/terrain.blood | Bilinear interpolation, half-cell offset, validity propagation, TerrainHit.valid |
+| examples/nepal_viewer/main.blood | Validity-aware HUD, source_elevation_bilinear() usage |
+| examples/hello_terrain/main.blood | Validity-aware pick elevation |
+| ARCHITECTURE.md | Precision analysis, half-cell correction documentation |
+| test_validation.py | 41 new comprehensive validation tests |
+| scripts/test.sh | Added validation tests and hello_terrain build |
+| scripts/verify_local.sh | New local CI equivalent |
+| .github/workflows/ci.yml | hello_terrain build, validation test step |
+| CHANGELOG.md | Third correction pass entries |
+
+## License Audit Findings
+
+- **No LICENSE file** in repo root — CITATION.cff claims Apache-2.0 but no license text present
+- **Mapzen "public domain" needs nuance**: ASTER GDEM has specific redistribution terms (NASA/METI acknowledgment required), distinct from SRTM's public domain status
+- **Blood language**: Listed as "Blood language license" in THIRD_PARTY_NOTICES, should say MIT
+- **raylib-blood bindings**: License not separately specified from raylib's zlib license
+- **Dependencies compatible**: Blood (MIT) + raylib (zlib) + raylib-blood (zlib) are all Apache 2.0 compatible
 
 ## Remaining Before Merge
 
+- [ ] Add Apache 2.0 LICENSE file to repo root
+- [ ] Update THIRD_PARTY_NOTICES.md with correct Blood MIT license
+- [ ] Clarify ASTER GDEM redistribution terms in dataset documentation
 - [ ] GitHub Actions billing resolved and CI runs verified
-- [ ] Visual verification: run nepal_viewer, confirm terrain renders correctly
-- [ ] Visual verification: run hello_terrain, confirm synthetic terrain renders
-- [ ] Fresh-clone build test
-- [ ] License audit: verify Apache 2.0 compatibility
 - [ ] PR review
 
-## Outstanding Issues from Original Audit (Not Yet Addressed)
+## Outstanding Issues (Not Addressed in This Pass)
 
-- Grid registration: half-cell offset between HGT point-samples and processed pixel-area centers needs systematic verification
-- Fractional coordinate formatting: now correct but precision does not imply accuracy
-- Native HGT reader disconnected from rendering pipeline (queries source, not rendered surface)
 - Renderer smoke test in CI (Xvfb + Mesa) not implemented
-- License audit incomplete
+- Terrain picking intersects bilinear surface, not actual triangle mesh (acceptable approximation)
+- Mesh edge strip (hmap_size+1 vertices for hmap_size pixels) creates ~1-pixel flat strip at terrain boundary
+- No Windows/macOS build support or CI
 
 ## Do Not
 
-- Merge into main until CI passes and visual verification is confirmed
+- Merge into main until CI passes and license file is added
 - Resume private game development (game is frozen at v0.6.1)
 - Use cloud services
 - Copy private game assets
