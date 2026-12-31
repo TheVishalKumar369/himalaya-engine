@@ -2,6 +2,14 @@
 
 **An open-source 3D geospatial engine built in Blood, starting with the geography of Nepal.**
 
+[![Watch Written in Blood, a red river beneath an eclipse in the HIMALAYA Engine trailer](docs/media/eclipse.jpg)](https://github.com/TheVishalKumar369/himalaya-engine/raw/refs/heads/main/docs/media/written-in-blood.mp4)
+
+**[Watch Written in Blood](https://github.com/TheVishalKumar369/himalaya-engine/raw/refs/heads/main/docs/media/written-in-blood.mp4)** · 42 seconds · English narration · [MP4 file](docs/media/written-in-blood.mp4)
+
+*A country, written in numbers. A world, written in Blood.*
+
+The film uses an imagined landscape. To explore real elevation data from the Annapurna region, [run the Nepal viewer](#quick-start).
+
 > **Status: v0.1.0-alpha** — Early development preview. The engine renders real-world elevation data with interactive navigation, geographic coordinate display, and elevation queries. Scientific accuracy is unvalidated. Not production-ready.
 
 ## What Is HIMALAYA Engine?
@@ -21,6 +29,14 @@ The engine currently covers a pilot region in the Annapurna range of Nepal (28.2
 - **Cinematic rendering** — procedural materials, snow system, atmospheric perspective, ACES tonemapping
 - **Scientific data panel** — dataset source, CRS, vertical datum, resolution, validation status
 - **Offline operation** — no network, no cloud services, no GPU compute required
+
+## How the engine measures terrain
+
+[![Bilinear interpolation example. Four equally weighted samples of 1,000, 1,100, 1,200 and 1,300 metres give 1,150 metres at the centre. A missing sample with positive weight returns NoData.](docs/media/sampling.jpg)](docs/media/sampling.jpg)
+
+[![Annapurna pilot tile. Geodesic width decreases from 49,090 m at the south edge to 48,859 m at the north edge. The engine uses the midpoint width of 48,975 m throughout.](docs/media/tile-width.jpg)](docs/media/tile-width.jpg)
+
+The width comparison measures horizontal projection error. Elevation accuracy still needs independent field checks. See the [accuracy statement](ACCURACY.md) and [validation methods](SCIENTIFIC_VALIDATION.md).
 
 ## Why Blood?
 
