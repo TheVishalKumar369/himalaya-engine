@@ -19,6 +19,31 @@ import unittest
 TERRAIN_INFO = os.path.join("build", "terrain_info")
 
 
+def parse_elevation_line(output):
+    """Extract elevation value from terrain_info output.
+
+    Returns (float, True) for a valid numeric elevation,
+    ("NoData", True) if the output explicitly reports NoData,
+    or (None, False) if no Elevation: line was found at all.
+    """
+    for line in output.split('\n'):
+        stripped = line.strip()
+        if not stripped.startswith("Elevation:"):
+            continue
+        rest = stripped[len("Elevation:"):].strip()
+        if rest.startswith("NoData"):
+            return ("NoData", True)
+        # Expected format: "1234.5m (processed grid, bilinear)"
+        if "m" not in rest:
+            return (None, False)
+        token = rest.split("m")[0].strip()
+        try:
+            return (float(token), True)
+        except ValueError:
+            return (None, False)
+    return (None, False)
+
+
 def gen_terrain_fixture(outdir, grid_size=32,
                         south=27.0, north=28.0,
                         west=85.0, east=86.0,
@@ -205,25 +230,26 @@ class TestTerrainLoading(unittest.TestCase):
         json_path = gen_terrain_fixture(self.tmpdir)
         output, rc = run_terrain_info(json_path, 27.5, 85.5)
         self.assertEqual(rc, 0)
-        self.assertIn("Elevation:", output)
-        # Center should be near peak (5000m)
-        for line in output.split('\n'):
-            if "Elevation:" in line and "m" in line:
-                # Extract the number before 'm'
-                parts = line.split()
-                for p in parts:
-                    if p.endswith("m") and p[:-1].replace('.','').replace('-','').isdigit():
-                        elev = float(p[:-1])
-                        self.assertGreater(elev, 4000.0,
-                            f"Center elevation should be near peak, got {elev}")
-                        break
+        elev, found = parse_elevation_line(output)
+        self.assertTrue(found, "No Elevation: line found in output")
+        self.assertIsInstance(elev, float,
+            f"Expected numeric elevation, got: {elev!r}")
+        self.assertGreater(elev, 4000.0,
+            f"Center elevation should be near peak, got {elev}")
 
     def test_edge_query(self):
         """Edge point should have lower elevation than center."""
         json_path = gen_terrain_fixture(self.tmpdir)
         output, rc = run_terrain_info(json_path, 27.05, 85.05)
         self.assertEqual(rc, 0)
-        self.assertIn("Elevation:", output)
+        elev, found = parse_elevation_line(output)
+        self.assertTrue(found, "No Elevation: line found in output")
+        self.assertIsInstance(elev, float,
+            f"Expected numeric elevation at edge, got: {elev!r}")
+        self.assertGreaterEqual(elev, 100.0,
+            f"Edge elevation below dataset minimum, got {elev}")
+        self.assertLess(elev, 4000.0,
+            f"Edge elevation should be well below peak, got {elev}")
 
     def test_out_of_bounds_query(self):
         """Query outside bounds should report error."""
@@ -238,15 +264,28 @@ class TestTerrainLoading(unittest.TestCase):
         output, rc = run_terrain_info(json_path, 27.5, 85.5)
         self.assertEqual(rc, 0)
         self.assertIn("Elev range:   -100.0m", output)
-        self.assertIn("Elevation:", output)
+        elev, found = parse_elevation_line(output)
+        self.assertTrue(found, "No Elevation: line found in output")
+        self.assertIsInstance(elev, float,
+            f"Expected numeric elevation, got: {elev!r}")
+        self.assertGreaterEqual(elev, -100.0,
+            f"Elevation below dataset minimum, got {elev}")
+        self.assertLessEqual(elev, 2000.0,
+            f"Elevation above dataset maximum, got {elev}")
 
     def test_valid_zero_elevation(self):
         """Dataset with zero minimum should not confuse void/zero."""
         json_path = gen_terrain_fixture(self.tmpdir, elev_min=0.0, elev_max=1000.0)
         output, rc = run_terrain_info(json_path, 27.5, 85.5)
         self.assertEqual(rc, 0)
-        self.assertIn("Elevation:", output)
-        self.assertNotIn("NoData", output)
+        elev, found = parse_elevation_line(output)
+        self.assertTrue(found, "No Elevation: line found in output")
+        self.assertIsInstance(elev, float,
+            f"Expected numeric elevation (not NoData), got: {elev!r}")
+        self.assertGreaterEqual(elev, 0.0,
+            f"Elevation below dataset minimum, got {elev}")
+        self.assertLessEqual(elev, 1000.0,
+            f"Elevation above dataset maximum, got {elev}")
 
 
 class TestTruncatedData(unittest.TestCase):
@@ -296,15 +335,25 @@ class TestTruncatedData(unittest.TestCase):
 class TestNoDataPropagation(unittest.TestCase):
     """Test that void pixels are properly handled."""
 
-    def test_void_at_corner(self):
-        """NW corner is void — querying near it should report NoData."""
+    def test_void_at_center(self):
+        """Center pixels are void — querying there must report NoData."""
         tmpdir = tempfile.mkdtemp(prefix="himalaya_test_")
-        # Void at index 0 (NW corner = north-west = row0, col0)
-        json_path = gen_terrain_fixture(tmpdir, void_indices=[0])
-        # Query at the NW corner
-        output, rc = run_terrain_info(json_path, 27.98, 85.02)
+        gs = 32
+        mid = gs // 2
+        center_indices = [
+            mid * gs + mid,
+            mid * gs + mid + 1,
+            (mid + 1) * gs + mid,
+            (mid + 1) * gs + mid + 1,
+        ]
+        json_path = gen_terrain_fixture(tmpdir, grid_size=gs,
+                                         void_indices=center_indices)
+        output, rc = run_terrain_info(json_path, 27.5, 85.5)
         self.assertEqual(rc, 0)
-        self.assertIn("Elevation:", output)
+        elev, found = parse_elevation_line(output)
+        self.assertTrue(found, "No Elevation: line found in output")
+        self.assertEqual(elev, "NoData",
+            "Query at void center pixels must report NoData")
 
 
 class TestRepeatedLoading(unittest.TestCase):
@@ -343,7 +392,10 @@ class TestHeadlessExecution(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0)
         self.assertIn("No graphical context", result.stderr)
-        self.assertIn("Elevation:", result.stderr)
+        elev, found = parse_elevation_line(result.stderr)
+        self.assertTrue(found, "No Elevation: line in headless output")
+        self.assertIsInstance(elev, float,
+            f"Expected numeric elevation in headless mode, got: {elev!r}")
 
 
 if __name__ == "__main__":
