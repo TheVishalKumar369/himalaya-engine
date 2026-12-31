@@ -29,9 +29,9 @@ is visually imperceptible.
 **For measurement**: A 1 km NS distance is reported as 1004.5 m. This matters
 for tools that display metric distances or areas.
 
-**For geographic positioning**: Latitude/longitude round-trips are exact (0.0m
-error). The engine maps coordinates correctly — it just converts them to world
-units with the wrong scale factor.
+**For geographic positioning**: Latitude/longitude round-trips are within f64
+precision (<10⁻¹¹ m). The engine maps coordinates correctly — it just converts
+them to world units with the wrong scale factor.
 
 ## Coordinate System Options Evaluated
 
@@ -120,17 +120,17 @@ Computed once at the region midpoint latitude. No per-pixel computation.
 
 | Property | Value |
 |----------|-------|
-| Pilot region NS error (full tile) | **0.00 m** |
+| Pilot region NS error (full tile) | **<0.01 m** |
 | Pilot region NS error (0.1° segments) | up to 0.33 m |
 | Pilot region EW error (at centre) | 0.04 m |
 | Pilot region EW error (at tile edges) | **±116 m** |
-| Nepal-wide NS error (per 0.5° tile) | **0.00 m** (at tile midpoint) |
+| Nepal-wide NS error (per 0.5° tile) | **<0.01 m** (at tile midpoint) |
 | Nepal-wide EW error (per 0.5° tile) | **±116 m** (at tile edges) |
 | Implementation complexity | Minimal — replace 2 constants |
 | Breaking changes | None — same coordinate system, just better scale factors |
 | f32 precision | Unchanged (0.003 m) |
 
-**NS improvement**: The 248m NS error is eliminated entirely (→ 0.00m).
+**NS improvement**: The 248m NS formula error is reduced to below measurement resolution (→ <0.01m).
 
 **EW limitation**: The EW error at the tile centre drops from 37m to 0.04m,
 but the EW error at tile edges is still ±116m. This is inherent to
@@ -153,7 +153,7 @@ the corrected scale factors.
 
 | Metric | Before (constant 111320) | After (ellipsoidal) | UTM | Custom TM |
 |--------|--------------------------|---------------------|-----|-----------|
-| Max NS error | 248 m | 0.00 m (0.33 m for sub-segments) | 28 m | 22 m |
+| Max NS error | 248 m | <0.01 m (0.33 m for sub-segments) | 28 m | 22 m |
 | EW error at centre | 37 m | 0.04 m | — | — |
 | EW error at edges | 151 m | **116 m** | 37 m | 29 m |
 | f32 ULP | 0.003 m | 0.003 m | 0.40 m | 0.37 m |
@@ -167,7 +167,7 @@ from large-offset f32 precision problems.
 
 | Metric | Before (single tile) | After (per-tile) | Custom TM |
 |--------|---------------------|-------------------|-----------|
-| Max NS error | 2,074 m | 0.00 m/tile | 186 m |
+| Max NS error | 2,074 m | <0.01 m/tile | 186 m |
 | EW error at centre | — | 0.04 m/tile | — |
 | EW error at edges | 16,378 m | ~116 m/tile | 665 m |
 | Tile seaming | N/A | Exact (shared formula) | Exact |
@@ -179,7 +179,7 @@ from large-offset f32 precision problems.
 
 **What**: Replaced the constant `111320.0` with WGS84 ellipsoidal formulas.
 **Where**: `engine/geospatial.blood` (4 new functions), `engine/terrain.blood` → `terrain_config()`.
-**Result**: NS error eliminated (248m → 0.00m). EW centre error reduced (37m → 0.04m).
+**Result**: NS formula error reduced from 248m to below measurement resolution (<0.01m). EW centre error reduced (37m → 0.04m).
 EW edge error reduced (151m → 116m) but cannot be eliminated by this projection.
 
 Functions added in `engine/geospatial.blood`:
@@ -191,7 +191,7 @@ pub fn m_per_deg_lat(lat_deg: f64) -> f64
 pub fn m_per_deg_lon(lat_deg: f64) -> f64
 ```
 
-Validated against PROJ WGS84 geodesic — see `test_scientific_evidence.py` (22 tests).
+Python reimplementations validated against PROJ WGS84 geodesic — see `test_scientific_evidence.py` (22 tests). Direct compiled Blood parity testing planned for v0.2.0.
 
 ### Phase B: Per-Tile Coordinate System (future, for streaming)
 
@@ -235,7 +235,7 @@ Not needed until non-SRTM elevation sources are integrated.
 | f32 world coordinates | 0.0007 m | Negligible |
 | f64 geographic coordinates | ~10⁻¹¹ m | Negligible |
 
-The NS formula error (248m) is eliminated. The EW projection distortion
+The NS formula error (248m) is reduced to below measurement resolution. The EW projection distortion
 (116m at edges) remains as an inherent limitation of equirectangular
 projection, comparable in magnitude to the raster resolution.
 

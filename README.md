@@ -199,7 +199,7 @@ This engine is experimental and under scientific validation.
 - The 512x512 processed grid reduces resolution from ~30m to ~109m
 - EGM96 geoid heights assumed, not ellipsoidal heights
 - No independent field validation has been performed
-- Ellipsoidal equirectangular projection: NS error eliminated (0.00m full-tile), EW error **±116m at tile edges** (0.24%, inherent to equirectangular projection). See [ACCURACY.md](ACCURACY.md) and `test_scientific_evidence.py`
+- Ellipsoidal equirectangular projection: NS full-tile residual <0.01m, EW error **±116m at tile edges** (0.24%, inherent to equirectangular projection). See [ACCURACY.md](ACCURACY.md) and `test_scientific_evidence.py`
 - Not suitable for navigation, construction, or safety-critical applications
 
 For detailed error measurements and budget, see [ACCURACY.md](ACCURACY.md) and [SCIENTIFIC_VALIDATION.md](SCIENTIFIC_VALIDATION.md).

@@ -1,9 +1,14 @@
 """
 Scientific evidence tests for HIMALAYA Engine coordinate accuracy.
 
-Validates the engine's ellipsoidal equirectangular projection against
-the PROJ WGS84 geodesic library. Uses the actual dataset metadata
-bounds, not hardcoded synthetic values.
+Validates Python reimplementations of the Blood coordinate formulas
+against the PROJ WGS84 geodesic library. The Python functions in this
+file use the same mathematical expressions and WGS84 constants as the
+Blood engine (engine/geospatial.blood), but they are independent Python
+code, not compiled Blood output. Direct Blood-to-PROJ parity testing
+is planned for v0.2.0.
+
+Uses the actual dataset metadata bounds, not hardcoded synthetic values.
 
 Requires pyproj >= 3.0. Install via: pip install pyproj
 """

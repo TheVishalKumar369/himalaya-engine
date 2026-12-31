@@ -6,7 +6,7 @@
 
 ## Summary
 
-First public alpha of HIMALAYA Engine, an open-source 3D geospatial engine built in Blood. This release establishes the engine foundation: real-world terrain rendering, geographic coordinate handling, elevation queries, and a comprehensive test suite validated against PROJ WGS84 geodesic computations.
+First public alpha of HIMALAYA Engine, an open-source 3D geospatial engine built in Blood. This release establishes the engine foundation: real-world terrain rendering, geographic coordinate handling, elevation queries, and a comprehensive test suite. Python reimplementations of the engine's coordinate formulas have been compared against PROJ WGS84 geodesic; direct compiled Blood coordinate parity testing is planned for v0.2.0.
 
 The engine currently covers a pilot region in the Annapurna range of Nepal (28.2–28.7°N, 83.6–84.1°E).
 
@@ -62,17 +62,17 @@ Python scripts (`tools/geospatial/`) for downloading, resampling, and validating
 
 ## Measured Accuracy
 
-All measurements validated against PROJ WGS84 geodesic (pyproj 3.8.0). See `test_scientific_evidence.py` for reproducible calculations.
+Python reimplementations of the Blood formulas compared against PROJ WGS84 geodesic (pyproj 3.8.0). See `test_scientific_evidence.py` for reproducible calculations. Direct compiled Blood coordinate parity testing is planned for v0.2.0.
 
-| Metric | Value |
-|---|---|
-| NS full-tile distance error | 0.00 m |
-| NS 0.1° segment error | up to 0.33 m |
-| EW at centre latitude | 0.04 m |
-| EW at tile edges | ±116 m (0.24%, projection limitation) |
-| f32 world coordinate precision | 0.0007 m |
-| u16 elevation quantization | ±0.060 m |
-| Geographic coordinate round-trip | 0.0 m (exact) |
+| Metric | Category | Value |
+|---|---|---|
+| NS full-tile distance residual | Projection distortion | <0.01 m (below measurement resolution) |
+| NS 0.1° segment error | Projection distortion | up to 0.33 m |
+| EW at centre latitude | Projection distortion | 0.04 m |
+| EW at tile edges | Projection distortion | ±116 m (0.24%) |
+| f32 world coordinate precision | Numerical precision | 0.0007 m |
+| u16 elevation quantization | Numerical precision | ±0.060 m |
+| Geographic coordinate round-trip | Numerical precision | <10⁻¹¹ m (f64 limit) |
 
 Elevation accuracy is **unvalidated** — SRTM nominally ±16m (90% LE), not independently verified for the Mapzen composite tiles used.
 

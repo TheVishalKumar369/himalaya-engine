@@ -17,24 +17,25 @@ No independent field validation has been performed for any elevation data used b
 2. **Void handling**: Missing values (-32768) propagate correctly through interpolation. Zero-weight void corners are correctly ignored.
 3. **Source/render separation**: Changing vertical exaggeration does not affect `source_elevation_m()` return values.
 4. **Coordinate round-trips**: `geo_to_world_x(world_to_lon(x)) ≈ x` within floating-point tolerance (measured: 0.0m error at all test points).
-5. **Ellipsoidal scale factors validated against PROJ** (see `test_scientific_evidence.py`):
+5. **Ellipsoidal scale factors**: Python reimplementations of the Blood formulas compared against PROJ WGS84 geodesic (see `test_scientific_evidence.py`). The Python and Blood code use identical mathematical expressions and constants, but the compiled Blood output has not been directly compared against PROJ. Direct Blood-to-PROJ coordinate parity testing is planned for v0.2.0.
    - WGS84 meridional radius M(φ) matches PROJ to <0.5m over 0.1° segments
    - m_per_deg_lon matches PROJ to <0.5m over full parallel arcs
    - See detailed error table below
 6. **f32 precision quantified**: World coordinate f32 truncation introduces max 0.0007m positional error (measured at test points).
-7. **Interpolation error bounded**: Bilinear interpolation is exact for linear surfaces (<10⁻¹² m), and bounded by h²/4 × |f″| for nonlinear surfaces (~0.002m for quadratic test surface).
+7. **Interpolation error bounded**: Bilinear interpolation residual is <10⁻¹² m for linear surfaces (numerical noise only), and bounded by h²/4 × |f″| for nonlinear surfaces (~0.002m for quadratic test surface).
 
 ## Measured Errors After Ellipsoidal Fix
 
 Pilot region: 28.2–28.7°N, 83.6–84.1°E (bounds loaded from dataset metadata).
 Reference: PROJ WGS84 geodesic (pyproj 3.8.0).
-All measurements reproducible via `test_scientific_evidence.py`.
+All measurements use Python reimplementations of the Blood formulas compared
+against PROJ. Reproducible via `test_scientific_evidence.py`.
 
 ### NS distance accuracy
 
 | Measurement | Error | Notes |
 |-------------|-------|-------|
-| Full tile (0.5°, ~55 km) | 0.00 m | M(φ_mid) exact at midpoint |
+| Full tile (0.5°, ~55 km) | <0.01 m | M(φ_mid) evaluated at midpoint; residual below measurement resolution |
 | 0.1° segments (away from midpoint) | up to 0.33 m | M varies slowly across tile |
 
 ### EW distance accuracy
@@ -54,12 +55,13 @@ that is correct at all latitudes simultaneously.
 
 | Metric | Before (constant 111320) | After (ellipsoidal) |
 |--------|--------------------------|---------------------|
-| NS full-tile error | 248 m | 0.00 m |
+| NS full-tile error | 248 m | <0.01 m |
 | EW centre error | 37 m | 0.04 m |
 | EW edge error | 151 m | 116 m |
 
-The previous 248m NS error was entirely a formula error (using spherical
-approximation instead of ellipsoidal). The ellipsoidal fix eliminated it.
+The previous 248m NS error was a formula error (using spherical
+approximation instead of ellipsoidal). The ellipsoidal formula reduces
+the NS full-tile residual to below measurement resolution (<0.01 m).
 
 The EW edge error decreased from 151m to 116m — a modest improvement. The
 remaining 116m is a projection limitation, not a formula error.

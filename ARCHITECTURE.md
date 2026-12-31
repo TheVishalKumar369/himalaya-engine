@@ -63,7 +63,7 @@ The engine maps geographic bounds to world coordinates using WGS84 ellipsoidal s
 - The smaller dimension is proportionally shorter
 - `m_per_unit` is constant across both axes (from the larger dimension)
 
-This ellipsoidal equirectangular projection is exact at the midpoint latitude and sub-meter NS accuracy across a 0.5° tile. EW accuracy degrades by ±116m at tile edges due to the inherent projection limitation. See [ACCURACY.md](ACCURACY.md) for measured error values.
+This ellipsoidal equirectangular projection has sub-meter NS accuracy across a 0.5° tile (NS full-tile residual <0.01 m). EW accuracy degrades by ±116m at tile edges due to the inherent projection limitation. See [ACCURACY.md](ACCURACY.md) for measured error values.
 
 ## Terrain Chunk System
 
@@ -107,12 +107,14 @@ Conversion functions: `geo_to_world_x/z`, `world_to_lat/lon`, `elev_to_world_y`,
 
 ## Precision Analysis
 
-Measured against PROJ WGS84 geodesic (see `test_scientific_evidence.py`):
+Python reimplementations of the Blood formulas compared against PROJ WGS84
+geodesic (see `test_scientific_evidence.py`). Direct compiled Blood parity
+testing is planned for v0.2.0.
 
 - Geographic coordinates: f64 throughout (~2.5×10⁻¹¹ m precision)
 - World coordinates: f32 (0.0007m max error, measured)
 - Ellipsoidal equirectangular projection (WGS84 M/N radii at midpoint):
-  - NS full-tile error: **0.00 m** (eliminated by ellipsoidal formula)
+  - NS full-tile error: **<0.01 m** (below measurement resolution)
   - NS 0.1° segment error: up to 0.33 m
   - EW at centre latitude: 0.04 m
   - EW at tile edges: **±116 m** (inherent projection limitation, 0.24%)
