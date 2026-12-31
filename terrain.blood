@@ -1,0 +1,23 @@
+namespace himalaya.terrain
+
+// One-degree, north-up, point-sampled HGT. Validate geographic bounds
+// before calling. Intervals = sample count minus one, e.g. 3600.
+pub fn grid_col(lon: f64, west: f64, intervals: f64) -> f64 {
+    (lon - west) * intervals
+}
+
+pub fn grid_row(lat: f64, north: f64, intervals: f64) -> f64 {
+    (north - lat) * intervals
+}
+
+// Caller rejects voids with positive weights. Use finite values at
+// zero-weight corners. tx points east, ty south. Return source metres.
+pub fn elevation_m(nw: f64, ne: f64, sw: f64, se: f64, tx: f64, ty: f64) -> f64 {
+    (nw * (1.0 - tx) + ne * tx) * (1.0 - ty) +
+    (sw * (1.0 - tx) + se * tx) * ty
+}
+
+// Render only. Never use the result as a geographical measurement.
+pub fn display_y(height_m: f64, origin_m: f64, scale: f64) -> f64 {
+    (height_m - origin_m) * scale
+}
