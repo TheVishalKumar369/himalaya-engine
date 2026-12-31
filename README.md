@@ -4,8 +4,6 @@
 
 https://github.com/user-attachments/assets/fb36e5e2-8c9f-401e-aca9-0554d4bcb22a
 
-**Written in Blood** · 42 seconds · English narration · [Download MP4](https://github.com/TheVishalKumar369/himalaya-engine/raw/refs/heads/main/docs/media/written-in-blood.mp4)
-
 *A country, written in numbers. A world, written in Blood.*
 
 The film uses an imagined landscape. To explore real elevation data from the Annapurna region, [run the Nepal viewer](#quick-start).
