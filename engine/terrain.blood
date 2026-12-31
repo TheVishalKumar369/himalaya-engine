@@ -178,6 +178,14 @@ pub fn load_source_terrain_validated(
     SourceTerrain { heightmap: heights, validity: valid, config }
 }
 
+pub fn synthetic_source_terrain(
+    move heightmap: Vec<f32>, config: TerrainConfig
+) -> SourceTerrain {
+    let total = config.heightmap_size * config.heightmap_size
+    let valid: Vec<bool> = Vec.filled(total, true)
+    SourceTerrain { heightmap: move heightmap, validity: valid, config }
+}
+
 pub fn source_elevation_m(t: SourceTerrain, wx: f32, wz: f32) -> f32 {
     let size = t.config.heightmap_size
     let u = (wx / t.config.world_size_x + 0.5) * size.to_f32()

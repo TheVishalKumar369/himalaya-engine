@@ -25,6 +25,10 @@ blood build nepal_viewer.main -o build/nepal_viewer
 echo "Building hgt_query..."
 blood build hgt_query.main -o build/hgt_query
 
+echo "Building hello_terrain..."
+blood build hello_terrain.main -o build/hello_terrain
+
 echo "Done."
-echo "  nepal_viewer: build/nepal_viewer ($(stat -c%s build/nepal_viewer) bytes)"
-echo "  hgt_query:    build/hgt_query ($(stat -c%s build/hgt_query) bytes)"
+echo "  nepal_viewer:  build/nepal_viewer ($(stat -c%s build/nepal_viewer) bytes)"
+echo "  hgt_query:     build/hgt_query ($(stat -c%s build/hgt_query) bytes)"
+echo "  hello_terrain: build/hello_terrain ($(stat -c%s build/hello_terrain) bytes)"
