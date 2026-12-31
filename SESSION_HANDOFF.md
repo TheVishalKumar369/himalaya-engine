@@ -1,30 +1,11 @@
-# Session Handoff — HIMALAYA Engine v0.1.0-alpha
+# Session Handoff — HIMALAYA Engine
 
 ## Current State
 
-**Version:** v0.1.0-alpha
-**Status:** Engine compiles, type-checks, and links. Nepal viewer binary built (667 KB).
-**Branch:** feature/engine-foundation (not yet pushed)
+Branch: `feature/engine-foundation`
+Status: Correction audit applied, all P0 and P1 fixes committed.
 
-## What Was Done
-
-1. **Game freeze** — Tagged v0.6.1 in private game repo, created GAME_FREEZE.md
-2. **Engine extraction** — Audited all game source files, identified reusable vs game-specific code
-3. **Engine architecture** — Created modular engine library with 6 Blood modules:
-   - `core.blood` — Window lifecycle, configuration
-   - `math.blood` — Noise, interpolation, utility math
-   - `camera.blood` — FPS fly camera
-   - `geospatial.blood` — WGS84 coordinates, bounds, dataset info
-   - `terrain.blood` — Source/render terrain separation, heightmap loading, chunk meshes
-   - `rendering.blood` — Shader management, sky rendering, render modes
-4. **Nepal viewer** — Full interactive viewer with HUD, scientific panel, all controls
-5. **Shaders** — Procedural terrain shader (materials, snow, atmosphere, tonemapping)
-6. **Geospatial tools** — Python terrain processing pipeline, download script
-7. **Dataset manifest** — Full provenance metadata for SRTM data
-8. **Documentation** — README, CONTRIBUTING, CHANGELOG, ACCURACY, ARCHITECTURE, SECURITY, CLAUDE.md
-9. **Tests** — Python reference tests pass (8/8), synthetic parity fixture works
-
-## Build & Run
+## Build
 
 ```bash
 export PATH="$HOME/.blood/bin:$PATH"
@@ -33,50 +14,64 @@ export BLOOD_TOOLCHAIN=0.0.23
 cd himalaya-engine  # your local clone path
 
 # Build raylib backend (if not built)
-cd raylib-blood && make backend && cd ..
+cd raylib-blood && make fetch && make backend && cd ..
 
-# Download terrain data (if not present)
-./scripts/download_terrain.sh
+# Build everything
+./scripts/build.sh
 
-# Type check
-blood check    # → "ok: check"
-
-# Build
-blood build nepal_viewer.main -o build/nepal_viewer
-
-# Run
-blood run nepal_viewer.main
+# Run tests
+./scripts/test.sh
 ```
 
-## What Needs Doing Next
+## What Changed in the Correction Audit
 
-1. **Visual testing** — Run the nepal_viewer, verify terrain renders correctly, take screenshots
-2. **Parity tests** — Implement Blood HGT reader to pass the synthetic parity check
-3. **Mouse terrain selection** — Click to query geographic coordinates and elevation
-4. **Commit and push** — Stage reviewed files, push to feature/engine-foundation
-5. **PR preparation** — Create PR from feature/engine-foundation to main
-6. **License audit** — Verify raylib-blood, Blood, and SRTM license compatibility for Apache 2.0
+### P0 Fixes (Correctness)
+1. **process_terrain.py**: Fixed bilinear interpolation void handling, out-of-bounds errors
+2. **Metadata loading**: nepal_viewer loads elevation params from JSON, no hardcoded values
+3. **Native HGT reader**: engine/hgt.blood — big-endian i16, void propagation, f64 precision
+4. **Parity tests**: hgt_query tool + test.sh now genuinely runs all 16 parity comparisons
 
-## Files in Engine Repository
+### P1 Fixes (Quality)
+5. **Geographic scale**: Separate NS/EW metric scaling at correct latitude
+6. **Dataset provenance**: Corrected from "NASA SRTM v3" to "Mapzen Terrain Tiles (composite)"
+7. **Terrain picking**: Click-to-query coordinates and elevation
+8. **Build reproducibility**: README updated with --recurse-submodules and correct build steps
+9. **CI**: GitHub Actions workflow for Python tests, Blood check, parity tests
 
-### Engine Library (engine/)
-- `package.blood` — Library package "himalaya_engine"
-- `core.blood`, `math.blood`, `camera.blood`, `geospatial.blood`, `terrain.blood`, `rendering.blood`
+### P2 Fixes (Documentation)
+10. DATA_POLICY.md, SCIENTIFIC_VALIDATION.md, CITATION.cff created
+11. README, ACCURACY.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md updated
 
-### Nepal Viewer (examples/nepal_viewer/)
-- `package.blood` — Application package "nepal_viewer"
-- `main.blood` — Full interactive viewer
+## Test Results
 
-### Shaders
-- `shaders/terrain/terrain.vs` — Vertex shader with exaggeration
-- `shaders/terrain/terrain.fs` — Fragment shader with procedural materials
+- Blood type check: PASS
+- Python reference tests: 8/8 PASS
+- Process terrain regression: 12/12 PASS
+- Blood HGT parity: 16/16 readings match
+- nepal_viewer build: PASS
 
-### Python
-- `reference.py` — HGT reference reader
-- `test_reference.py` — Unit tests
-- `parity.py` — Synthetic parity checker
-- `terrain.blood` — Original pilot arithmetic module
+## Key Files
 
-### Tools
-- `tools/geospatial/process_terrain.py` — SRTM processing
-- `scripts/build.sh`, `scripts/run.sh`, `scripts/test.sh`, `scripts/download_terrain.sh`
+| File | Purpose |
+|---|---|
+| engine/hgt.blood | Native HGT reader (no GPU) |
+| engine/metadata.blood | JSON metadata loader |
+| engine/terrain.blood | Source/render terrain with metric scaling |
+| examples/hgt_query/ | Headless elevation query tool |
+| test_process_terrain.py | Regression tests for processing |
+| .github/workflows/ci.yml | CI configuration |
+
+## Remaining Before Merge
+
+- [ ] Visual verification: run nepal_viewer, confirm terrain renders
+- [ ] Fresh-clone build test on a clean machine
+- [ ] CI workflow results (needs Blood compiler available in GitHub Actions)
+- [ ] License audit: verify Apache 2.0 compatibility with raylib-blood, Blood, Mapzen data
+- [ ] PR review
+
+## Do Not
+
+- Merge into main until visual verification and CI are confirmed
+- Resume private game development (game is frozen at v0.6.1)
+- Use cloud services
+- Copy private game assets

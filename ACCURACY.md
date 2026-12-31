@@ -2,7 +2,7 @@
 
 ## Current Status: UNVALIDATED
 
-No independent field validation has been performed. All elevation values displayed by the engine are derived from NASA SRTM data and have not been compared against ground-truth survey points.
+No independent field validation has been performed. All elevation values displayed by the engine are derived from Mapzen Terrain Tiles (a composite product that includes NASA SRTM among other sources) and have not been compared against ground-truth survey points.
 
 ## What the Engine Reports
 
@@ -11,12 +11,14 @@ No independent field validation has been performed. All elevation values display
 
 ## Known Accuracy Limitations
 
-### Source Data (NASA SRTM v3)
-- Nominal absolute vertical accuracy: ±16m (90% linear error)
+### Source Data (Mapzen Terrain Tiles)
+- These tiles are a composite product, NOT raw NASA SRTM v3
+- Upstream sources include NASA SRTM, ASTER GDEM, NED, ETOPO1; per-pixel provenance unknown
+- SRTM regions: nominal ±16m (90% LE), but accuracy of composite gap-fill is unknown
 - Surface model (DSM), not terrain model (DTM) — includes vegetation and structures
-- Radar shadowing and layover affect steep slopes
-- Void-filled areas may have reduced accuracy
-- Acquisition epoch: February 2000 — terrain may have changed
+- Radar shadowing and layover affect steep SRTM regions
+- Mapzen applied gap-filling; fill quality is undocumented
+- Acquisition epoch varies by source (SRTM: Feb 2000, others: various)
 
 ### Processing
 - Resampling from 3601x3601 to 512x512 reduces ground resolution from ~30m to ~109m
@@ -24,7 +26,7 @@ No independent field validation has been performed. All elevation values display
 - u16 encoding introduces ±0.06m quantization at the current elevation range
 
 ### Display
-- Geographic coordinates use simplified spherical approximations for world-to-geo conversion
+- Geographic coordinates use a cos(lat) equirectangular projection with separate NS/EW scaling
 - Latitude/longitude display is truncated to 4 decimal places (~11m precision)
 - The HUD reports "Source elev" and "Render elev" separately
 

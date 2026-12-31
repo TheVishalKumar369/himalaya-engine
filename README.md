@@ -2,7 +2,7 @@
 
 **An experimental, open-source 3D geospatial engine built in Blood, starting with the geography of Nepal.**
 
-> **Status: v0.1.0-alpha** — Early development preview. The engine renders real NASA SRTM terrain with interactive navigation, geographic coordinate display, and elevation queries. Scientific accuracy is unvalidated. Not production-ready.
+> **Status: v0.1.0-alpha** — Early development preview. The engine renders real-world elevation data with interactive navigation, geographic coordinate display, and elevation queries. Scientific accuracy is unvalidated. Not production-ready.
 
 ## What It Does
 
@@ -28,27 +28,28 @@ HIMALAYA Engine loads real-world elevation data and renders interactive 3D terra
 ### Build
 
 ```bash
-git clone https://github.com/TheVishalKumar369/himalaya-engine.git
+# Clone with submodules (raylib-blood)
+git clone --recurse-submodules https://github.com/TheVishalKumar369/himalaya-engine.git
 cd himalaya-engine
 
-# Build raylib C backend (once)
-cd raylib-blood && make backend && cd ..
-
-# Download and process terrain data (~40 MB download)
-./scripts/download_terrain.sh
+# If you already cloned without --recurse-submodules:
+# git submodule update --init --recursive
 
 # Set Blood toolchain
 export PATH="$HOME/.blood/bin:$PATH"
 export BLOOD_TOOLCHAIN=0.0.23
 
-# Type check
-blood check
+# Build raylib C backend (once, fetches raylib sources automatically)
+cd raylib-blood && make fetch && make backend && cd ..
 
-# Build
-blood build nepal_viewer.main -o build/nepal_viewer
+# Download and process terrain data (~40 MB download)
+./scripts/download_terrain.sh
+
+# Build everything
+./scripts/build.sh
 
 # Run
-blood run nepal_viewer.main
+./scripts/run.sh
 ```
 
 ### Controls
@@ -69,6 +70,7 @@ blood run nepal_viewer.main
 | F1 | Toggle HUD |
 | F3 | Toggle wireframe |
 | F8 | Screenshot |
+| Left Click | Terrain pick (shows coordinates and elevation) |
 | [ / ] | Adjust sun angle |
 | Escape | Exit |
 
@@ -90,11 +92,14 @@ himalaya-engine/
         geospatial.blood    # WGS84 coordinates, geographic bounds, dataset info
         terrain.blood       # Source/render terrain, heightmap loading, chunk meshes
         rendering.blood     # Shader management, sky rendering, render modes
+        hgt.blood           # Native HGT tile reader (no GPU dependency)
+        metadata.blood      # Dataset metadata loader (JSON)
     shaders/terrain/        # GLSL 330 vertex and fragment shaders
-    examples/nepal_viewer/  # Interactive Nepal terrain viewer
+    examples/
+        nepal_viewer/       # Interactive Nepal terrain viewer
+        hgt_query/          # Headless HGT elevation query tool
     tools/geospatial/       # Python terrain processing pipeline
-    tests/                  # Unit and integration tests
-    datasets/               # Terrain data and manifests
+    datasets/               # Terrain data, manifests, and provenance
     scripts/                # Build, run, test, download scripts
 ```
 
@@ -109,28 +114,33 @@ Changing vertical exaggeration from 1.0x to 1.5x makes mountains appear steeper,
 
 ## Terrain Data
 
-The Nepal viewer uses NASA SRTM 30m elevation data:
+The Nepal viewer uses elevation tiles from the Mapzen Terrain Tiles service:
 
 | Property | Value |
 |---|---|
-| Source | NASA SRTM v3 (Shuttle Radar Topography Mission) |
-| Resolution | 1 arcsecond (~30m) |
+| Distributor | Mapzen / Tilezen via AWS S3 |
+| Upstream sources | Multiple: NASA SRTM, ASTER GDEM, NED, ETOPO1 |
+| Native resolution | 1 arcsecond (~30m) |
+| Render resolution | Resampled to 512x512 (~109m) |
 | Region | 28.2N-28.7N, 83.6E-84.1E (Annapurna/Ghandruk) |
-| Elevation range | 64m - 7,967m |
 | CRS | EPSG:4326 (WGS 84) |
-| Vertical datum | EGM96 geoid |
-| License | Public domain (NASA/USGS) |
+| Vertical datum | EGM96 geoid (assumed, not verified for composite) |
+| License | Public domain |
+
+**Important:** These tiles are NOT raw NASA SRTM v3. They are a Mapzen composite product that uses SRTM as one of several sources. Per-pixel provenance is unknown.
 
 Run `./scripts/download_terrain.sh` to download and process the data.
 
 ## Scientific Limitations
 
-- Elevation accuracy is **unvalidated** — SRTM nominally ±16m (90% LE), not independently verified for this region
-- SRTM measures surface elevation (DSM), not bare earth (DTM) — vegetation and buildings affect readings
+- Elevation accuracy is **unvalidated** — SRTM nominally ±16m (90% LE), not independently verified for this composite
+- Elevation tiles are a Mapzen composite, not raw NASA SRTM; per-pixel provenance unknown
+- SRTM regions measure surface elevation (DSM), not bare earth (DTM)
 - The 512x512 processed grid reduces resolution from ~30m to ~109m
-- EGM96 geoid heights, not ellipsoidal heights
+- EGM96 geoid heights assumed, not ellipsoidal heights
 - No independent field validation has been performed
-- Geographic coordinate conversions use simplified spherical approximations
+- Geographic coordinate conversions use a simple cos(lat) equirectangular projection
+- NS and EW metric scales are computed separately at the region's midpoint latitude
 
 ## Minimum Tested Hardware
 
@@ -149,7 +159,7 @@ Run `./scripts/download_terrain.sh` to download and process the data.
 | Language | Blood v0.0.23 |
 | Graphics | raylib-blood (raylib 6.5-dev) |
 | Graphics API | OpenGL 3.3 / GLSL 330 |
-| Terrain data | NASA SRTM via AWS Terrain Tiles |
+| Terrain data | Mapzen Terrain Tiles (composite, includes NASA SRTM) |
 | Processing | Python 3 |
 
 ## Geospatial Reference Tests
@@ -175,8 +185,9 @@ Uncompressed one-degree HGT with 1201 or 3601 point samples per edge, north row 
 
 ## Future Roadmap
 
-- [ ] Real HGT reader in Blood (bypassing Python preprocessing)
-- [ ] Mouse-based terrain point selection with coordinate display
+- [x] Native Blood HGT reader (engine/hgt.blood)
+- [x] Mouse-based terrain point selection with coordinate display
+- [x] Metric geographic scaling (separate NS/EW at correct latitude)
 - [ ] Photographic texture materials (CC0 albedo maps)
 - [ ] LOD terrain streaming
 - [ ] Copernicus DEM GLO-30 support

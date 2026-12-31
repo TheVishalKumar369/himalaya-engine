@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main, feature/*]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-tests:
+    name: Python reference and regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run reference tests
+        run: python3 -m unittest test_reference -v
+      - name: Run process_terrain regression tests
+        run: python3 -m unittest test_process_terrain -v
+
+  blood-check:
+    name: Blood type check and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Blood v0.0.23
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | bash -s -- --toolchain 0.0.23
+          echo "$HOME/.blood/bin" >> $GITHUB_PATH
+        env:
+          BLOOD_TOOLCHAIN: "0.0.23"
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev
+      - name: Build raylib backend
+        working-directory: raylib-blood
+        run: |
+          make fetch
+          make backend
+      - name: Type check
+        run: blood check
+        env:
+          BLOOD_TOOLCHAIN: "0.0.23"
+      - name: Build nepal_viewer
+        run: |
+          mkdir -p build
+          blood build nepal_viewer.main -o build/nepal_viewer
+        env:
+          BLOOD_TOOLCHAIN: "0.0.23"
+      - name: Build hgt_query
+        run: blood build hgt_query.main -o build/hgt_query
+        env:
+          BLOOD_TOOLCHAIN: "0.0.23"
+
+  parity-tests:
+    name: Blood HGT parity tests
+    runs-on: ubuntu-latest
+    needs: blood-check
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Blood v0.0.23
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | bash -s -- --toolchain 0.0.23
+          echo "$HOME/.blood/bin" >> $GITHUB_PATH
+        env:
+          BLOOD_TOOLCHAIN: "0.0.23"
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev
+      - name: Build raylib backend
+        working-directory: raylib-blood
+        run: |
+          make fetch
+          make backend
+      - name: Build hgt_query
+        run: |
+          mkdir -p build
+          blood build hgt_query.main -o build/hgt_query
+        env:
+          BLOOD_TOOLCHAIN: "0.0.23"
+      - name: Generate synthetic fixture
+        run: python3 parity.py synthetic-test
+      - name: Run Blood queries
+        run: ./build/hgt_query synthetic-test synthetic-test/queries.json
+      - name: Verify parity (16 readings)
+        run: python3 parity.py synthetic-test --check readings.json

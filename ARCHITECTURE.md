@@ -1,4 +1,4 @@
-# Architecture — HIMALAYA Engine v0.1.0-alpha
+# Architecture — HIMALAYA Engine
 
 ## Overview
 
@@ -13,19 +13,29 @@ nepal_viewer
             ├── math.blood        (std)
             ├── camera.blood      (raylib)
             ├── geospatial.blood  (std)
-            ├── terrain.blood     (raylib, geospatial)
-            └── rendering.blood   (raylib, math)
+            ├── terrain.blood     (raylib, geospatial, metadata)
+            ├── rendering.blood   (raylib, math)
+            ├── hgt.blood         (std.sys.Fs — no raylib)
+            └── metadata.blood    (raylib, std.json, geospatial)
+
+hgt_query (headless)
+    └── himalaya_engine
+            └── hgt.blood         (std.sys.Fs only)
 ```
 
 ## Data Flow
 
 ```
-SRTM .hgt files
-    → Python process_terrain.py
-    → u16 heightmap (.raw)
-    → load_source_terrain() → SourceTerrain (elevations in meters)
+Mapzen .hgt tiles (composite, includes SRTM among others)
+    → Python process_terrain.py (bilinear resample, void mask)
+    → u16 heightmap (.raw) + validity mask (.mask) + metadata (.json)
+    → load_dataset_metadata() → DatasetMetadata (validated JSON)
+    → load_source_terrain_validated() → SourceTerrain (elevations in meters)
     → load_render_terrain() → RenderTerrain (GPU chunk meshes)
     → draw_render_terrain() → OpenGL rendering
+
+Native HGT path (no Python required):
+    .hgt tile → load_hgt_tile() → HgtTile → hgt_query() → ElevationResult
 ```
 
 ## Source/Render Separation
@@ -37,6 +47,19 @@ The core architectural invariant: **rendering modifications never alter scientif
 - `RenderTerrain` stores GPU meshes built from source data at 1.0x scale
 - Vertical exaggeration is applied in the vertex shader (`pos.y *= vertExag`)
 - `world_y_to_elev()` reverses the render transform to recover source elevation
+- `hgt_query()` operates on raw HGT data, independent of any rendering pipeline
+
+## Metric Scaling
+
+The engine maps geographic bounds to world coordinates with correct metric proportions:
+
+- NS distance: `height_deg * 111320 m/deg`
+- EW distance: `width_deg * 111320 * cos(mid_lat) m/deg`
+- The larger dimension maps to `base_world_size` (default 800 units)
+- The smaller dimension is proportionally shorter
+- `m_per_unit` is constant across both axes (from the larger dimension)
+
+This equirectangular approximation is adequate for the pilot region (~0.5°) but not for large-scale mapping.
 
 ## Terrain Chunk System
 
@@ -46,16 +69,29 @@ The heightmap is divided into a grid of chunks (default 4x4 = 16 chunks):
 - Total: 524,288 triangles
 - Index format: u16 (max 65,535 vertices per chunk)
 - All chunks share the same shader
+- Chunk meshes use `stride = chunk_pix + 1` to include the boundary vertex
 
 ## Coordinate Systems
 
 | System | Usage |
 |---|---|
 | Geographic (lat/lon, WGS 84) | Source data, user display, queries |
-| World (x, y, z in engine units) | Rendering, camera, physics |
+| World (x, y, z in engine units) | Rendering, camera, picking |
 | Heightmap pixel (row, col) | Internal terrain sampling |
 
 Conversion functions: `geo_to_world_x/z`, `world_to_lat/lon`, `elev_to_world_y`, `world_y_to_elev`.
+
+## Grid Registration
+
+- **HGT tiles**: Pixel-is-point. Edge-registered. First/last samples sit on degree boundaries.
+- **Processed heightmaps**: Pixel-is-area. Sample centers at half-pixel offsets from grid edges.
+
+## Void Handling
+
+- HGT source: -32768 is void/nodata
+- Bilinear interpolation: positive-weight void propagates (query returns void)
+- Zero-weight corners: void values ignored
+- Processed heightmap: separate `.mask` file tracks per-pixel validity
 
 ## Shader Architecture
 

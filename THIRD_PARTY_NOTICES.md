@@ -19,9 +19,19 @@
 - License: Blood language license
 - Description: Programming language compiler and standard library
 
-## NASA SRTM
+## Mapzen Terrain Tiles
+
+- Distributor: Mapzen / Tilezen
+- Repository: https://github.com/tilezen/joerd
+- Source URL: https://s3.amazonaws.com/elevation-tiles-prod/skadi/
+- License: Public domain (component datasets are public domain)
+- Upstream sources: Multiple, including NASA SRTM, ASTER GDEM, NED, ETOPO1
+- Description: Composite elevation tiles in HGT format, gap-filled and mosaicked from multiple public domain sources
+- Note: These are NOT raw NASA SRTM tiles. Per-pixel provenance is unknown.
+
+## NASA SRTM (upstream source)
 
 - Provider: NASA / USGS
 - License: Public domain
-- Description: Shuttle Radar Topography Mission elevation data
+- Description: Shuttle Radar Topography Mission elevation data (one of several upstream sources in Mapzen tiles)
 - Attribution: NASA Shuttle Radar Topography Mission (SRTM)

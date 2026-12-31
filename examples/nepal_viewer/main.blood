@@ -171,9 +171,7 @@ pub fn main() {
             let slen = std.f32.sqrt(sx * sx + sy * sy + sz * sz)
             let sun_dir = raylib.Vector3 { x: sx / slen, y: sy / slen, z: sz / slen }
 
-            let elev_range = himalaya_engine.terrain_elev_range(terrain_cfg)
-            let world_h_base = himalaya_engine.terrain_world_height_base(terrain_cfg)
-            let elev_scale = elev_range / (world_h_base * vert_exag)
+            let elev_scale = himalaya_engine.terrain_m_per_unit(terrain_cfg) / vert_exag
 
             himalaya_engine.update_terrain_shader(
                 terrain_shader,

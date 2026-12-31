@@ -1,25 +1,42 @@
 namespace himalaya_engine
 
 pub const VOID_VALUE: i16 = -32768
+pub const DEG_TO_RAD: f64 = 3.14159265358979323846 / 180.0
+pub const METERS_PER_DEG_LAT: f64 = 111320.0
 
 @derive(Copy)
 pub struct TerrainConfig {
-    world_size: f32
+    world_size_x: f32
+    world_size_z: f32
     grid_n: u64
     heightmap_size: u64
     elev_min: f32
     elev_max: f32
     bounds: GeoBounds
+    m_per_unit: f32
 }
 
 pub fn terrain_config(
-    world_size: f32, grid_n: u64, heightmap_size: u64,
+    base_world_size: f32, grid_n: u64, heightmap_size: u64,
     elev_min: f32, elev_max: f32,
     bounds: GeoBounds
 ) -> TerrainConfig {
+    let mid_lat = ((bounds.south + bounds.north) / 2.0).to_f32()
+    let cos_lat = std.f32.cos(mid_lat * 3.14159265 / 180.0)
+
+    let ns_m = bounds_height_deg(bounds).to_f32() * 111320.0
+    let ew_m = bounds_width_deg(bounds).to_f32() * 111320.0 * cos_lat
+
+    let max_extent = if ns_m > ew_m { ns_m } else { ew_m }
+    let scale = base_world_size / max_extent
+
+    let world_size_z = ns_m * scale
+    let world_size_x = ew_m * scale
+    let m_per_unit = max_extent / base_world_size
+
     TerrainConfig {
-        world_size, grid_n, heightmap_size,
-        elev_min, elev_max, bounds
+        world_size_x, world_size_z, grid_n, heightmap_size,
+        elev_min, elev_max, bounds, m_per_unit
     }
 }
 
@@ -28,45 +45,40 @@ pub fn terrain_elev_range(c: TerrainConfig) -> f32 {
 }
 
 pub fn terrain_world_height_base(c: TerrainConfig) -> f32 {
-    let ns_km = bounds_height_deg(c.bounds).to_f32() * 111.32
-    let ew_km = bounds_width_deg(c.bounds).to_f32() * 111.32 *
-        std.f32.cos(((c.bounds.south + c.bounds.north).to_f32() / 2.0) * 3.14159265 / 180.0)
-    let avg_km = (ns_km + ew_km) / 2.0
-    let m_per_unit = avg_km * 1000.0 / c.world_size
-    terrain_elev_range(c) / m_per_unit
+    terrain_elev_range(c) / c.m_per_unit
 }
 
 pub fn elev_to_world_y(elev_m: f32, config: TerrainConfig, vert_exag: f32) -> f32 {
-    let range = terrain_elev_range(config)
-    let base = terrain_world_height_base(config)
-    (elev_m - config.elev_min) / range * base * vert_exag
+    (elev_m - config.elev_min) / config.m_per_unit * vert_exag
 }
 
 pub fn world_y_to_elev(world_y: f32, config: TerrainConfig, vert_exag: f32) -> f32 {
-    let range = terrain_elev_range(config)
-    let base = terrain_world_height_base(config)
-    world_y / (base * vert_exag) * range + config.elev_min
+    world_y / vert_exag * config.m_per_unit + config.elev_min
 }
 
 pub fn geo_to_world_x(lon: f64, config: TerrainConfig) -> f32 {
     let t = (lon - config.bounds.west) / bounds_width_deg(config.bounds)
-    (t.to_f32() - 0.5) * config.world_size
+    (t.to_f32() - 0.5) * config.world_size_x
 }
 
 pub fn geo_to_world_z(lat: f64, config: TerrainConfig) -> f32 {
     let t = (config.bounds.north - lat) / bounds_height_deg(config.bounds)
-    (t.to_f32() - 0.5) * config.world_size
+    (t.to_f32() - 0.5) * config.world_size_z
 }
 
 pub fn world_to_lat(wz: f32, config: TerrainConfig) -> f64 {
-    let t = (wz / config.world_size + 0.5).to_f64()
+    let t = (wz / config.world_size_z + 0.5).to_f64()
     config.bounds.north - t * bounds_height_deg(config.bounds)
 }
 
 pub fn world_to_lon(wx: f32, config: TerrainConfig) -> f64 {
-    let t = (wx / config.world_size + 0.5).to_f64()
+    let t = (wx / config.world_size_x + 0.5).to_f64()
     config.bounds.west + t * bounds_width_deg(config.bounds)
 }
+
+pub fn terrain_m_per_unit(c: TerrainConfig) -> f32 { c.m_per_unit }
+pub fn terrain_world_size_x(c: TerrainConfig) -> f32 { c.world_size_x }
+pub fn terrain_world_size_z(c: TerrainConfig) -> f32 { c.world_size_z }
 
 pub struct SourceTerrain {
     heightmap: Vec<f32>
@@ -129,8 +141,8 @@ pub fn load_source_terrain_validated(
 
 pub fn source_elevation_m(t: SourceTerrain, wx: f32, wz: f32) -> f32 {
     let size = t.config.heightmap_size
-    let u = (wx / t.config.world_size + 0.5) * size.to_f32()
-    let v = (wz / t.config.world_size + 0.5) * size.to_f32()
+    let u = (wx / t.config.world_size_x + 0.5) * size.to_f32()
+    let v = (wz / t.config.world_size_z + 0.5) * size.to_f32()
     let ix = std.num.clamp(u.to_u64(), 0, size - 1)
     let iz = std.num.clamp(v.to_u64(), 0, size - 1)
     t.heightmap[iz * size + ix]
@@ -138,9 +150,7 @@ pub fn source_elevation_m(t: SourceTerrain, wx: f32, wz: f32) -> f32 {
 
 pub fn source_world_y(t: SourceTerrain, wx: f32, wz: f32) -> f32 {
     let elev = source_elevation_m(t, wx, wz)
-    let range = terrain_elev_range(t.config)
-    let base = terrain_world_height_base(t.config)
-    (elev - t.config.elev_min) / range * base
+    (elev - t.config.elev_min) / t.config.m_per_unit
 }
 
 pub linear struct RenderTerrain {
@@ -227,8 +237,7 @@ priv fn build_terrain_chunk(
     let config = source.config
     let hmap_size = config.heightmap_size
     let grid_n = config.grid_n
-    let range = terrain_elev_range(config)
-    let base = terrain_world_height_base(config)
+    let m_per_unit = config.m_per_unit
 
     let verts_per_side = chunk_pix
     let stride = verts_per_side + 1
@@ -238,9 +247,10 @@ priv fn build_terrain_chunk(
     let px_start = chunk_x * chunk_pix
     let pz_start = chunk_z * chunk_pix
 
-    let chunk_world_size = config.world_size / grid_n.to_f32()
-    let world_x_start = chunk_x.to_f32() * chunk_world_size - config.world_size * 0.5
-    let world_z_start = chunk_z.to_f32() * chunk_world_size - config.world_size * 0.5
+    let chunk_world_x = config.world_size_x / grid_n.to_f32()
+    let chunk_world_z = config.world_size_z / grid_n.to_f32()
+    let world_x_start = chunk_x.to_f32() * chunk_world_x - config.world_size_x * 0.5
+    let world_z_start = chunk_z.to_f32() * chunk_world_z - config.world_size_z * 0.5
 
     let data = raylib.MeshData {
         vertices: Vec.filled(num_verts * 3, 0.0)
@@ -255,10 +265,10 @@ priv fn build_terrain_chunk(
             let px = std.num.min(px_start + ix, hmap_size - 1)
             let pz = std.num.min(pz_start + iz, hmap_size - 1)
             let elev = source.heightmap[pz * hmap_size + px]
-            let h = (elev - config.elev_min) / range * base
+            let h = (elev - config.elev_min) / m_per_unit
 
-            let wx = world_x_start + ix.to_f32() / verts_per_side.to_f32() * chunk_world_size
-            let wz = world_z_start + iz.to_f32() / verts_per_side.to_f32() * chunk_world_size
+            let wx = world_x_start + ix.to_f32() / verts_per_side.to_f32() * chunk_world_x
+            let wz = world_z_start + iz.to_f32() / verts_per_side.to_f32() * chunk_world_z
 
             data.vertices[idx * 3] = wx
             data.vertices[idx * 3 + 1] = h
@@ -269,6 +279,8 @@ priv fn build_terrain_chunk(
         }
     }
 
+    let cell_x = chunk_world_x / verts_per_side.to_f32()
+    let cell_z = chunk_world_z / verts_per_side.to_f32()
     for iz in 0..stride {
         for ix in 0..stride {
             let idx = iz * stride + ix
@@ -280,14 +292,13 @@ priv fn build_terrain_chunk(
             let h_back = if pz >= 1 { source.heightmap[(pz - 1) * hmap_size + px] } else { source.heightmap[pz * hmap_size + px] }
             let h_front = source.heightmap[std.num.min(pz + 1, hmap_size - 1) * hmap_size + px]
 
-            let h_l = (h_left - config.elev_min) / range * base
-            let h_r = (h_right - config.elev_min) / range * base
-            let h_b = (h_back - config.elev_min) / range * base
-            let h_f = (h_front - config.elev_min) / range * base
+            let h_l = (h_left - config.elev_min) / m_per_unit
+            let h_r = (h_right - config.elev_min) / m_per_unit
+            let h_b = (h_back - config.elev_min) / m_per_unit
+            let h_f = (h_front - config.elev_min) / m_per_unit
 
-            let cell_size = chunk_world_size / verts_per_side.to_f32()
-            let nx = (h_l - h_r) / (2.0 * cell_size)
-            let nz = (h_b - h_f) / (2.0 * cell_size)
+            let nx = (h_l - h_r) / (2.0 * cell_x)
+            let nz = (h_b - h_f) / (2.0 * cell_z)
             let ny: f32 = 1.0
             let len = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
 
