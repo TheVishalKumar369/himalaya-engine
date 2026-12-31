@@ -9,38 +9,38 @@ been compared against ground-truth survey points.
 ## Geodetic ↔ ECEF Conversion Accuracy
 
 Compiled Blood coordinate conversions validated against pyproj (PROJ library)
-using EPSG:4979 (geodetic 3D) and EPSG:4978 (ECEF). 176 test points.
-See `test_coordinate_conversions.py`.
+using EPSG:4979 (geodetic 3D) and EPSG:4978 (ECEF). 184 test points
+(180 valid, 4 invalid). See `test_coordinate_conversions.py`.
 
 ### Forward (geodetic → ECEF)
 
 | Metric | Max | Mean | RMS |
 |--------|-----|------|-----|
-| 3D position error | 0.000000 m | 0.000000 m | 0.000000 m |
+| 3D position error | 5.12×10⁻⁹ m | 3.49×10⁻⁹ m | 3.63×10⁻⁹ m |
 
-The forward conversion produces **exact agreement** with PROJ at f64 precision.
-Both implementations use the same closed-form formula.
+Both implementations use the same closed-form formula. The ~5 nanometer
+maximum difference is f64 rounding-order variation.
 
 ### Inverse (ECEF → geodetic) vs PROJ
 
 | Metric | Max | Mean | RMS |
 |--------|-----|------|-----|
-| Latitude | 4.37×10⁻¹⁰° (0.049 mm) | 3.65×10⁻¹²° | 3.33×10⁻¹¹° |
-| Longitude | 2.84×10⁻¹⁴° (~0 mm) | 2.15×10⁻¹⁶° | 2.28×10⁻¹⁵° |
-| Height | 0.026 mm | 0.000 mm | 0.002 mm |
+| Latitude | 1.11×10⁻⁸° (1.24 mm) | 6.51×10⁻¹¹° | 8.28×10⁻¹⁰° |
+| Longitude | 2.84×10⁻¹⁴° (~0 mm) | 2.09×10⁻¹⁶° | 2.25×10⁻¹⁵° |
+| Height | 1.31×10⁻³ m | 7.50×10⁻⁶ m | 9.78×10⁻⁵ m |
 
 Blood uses Bowring's iterative method; PROJ uses a different algorithm.
-The 0.049mm maximum latitude difference occurs at GEO orbit altitude
-(35,786 km), where the two algorithms diverge most. At Earth-surface
+The 1.24mm maximum latitude difference occurs at ISS orbit altitude
+(408 km, 45°N), where the two algorithms diverge most. At Earth-surface
 altitudes, the difference is well below 0.001mm.
 
 ### Round-trip (geodetic → ECEF → geodetic)
 
 | Metric | Max | Mean | RMS |
 |--------|-----|------|-----|
-| Latitude | 2.49×10⁻¹⁴° (2.8 nm) | 6.90×10⁻¹⁵° | 9.86×10⁻¹⁵° |
-| Longitude | 2.84×10⁻¹⁴° (3.2 nm) | 4.31×10⁻¹⁶° | 2.82×10⁻¹⁵° |
-| Height | 0.000 mm | 0.000 mm | 0.000 mm |
+| Latitude | 1.07×10⁻¹³° | 7.20×10⁻¹⁵° | 1.25×10⁻¹⁴° |
+| Longitude | 2.84×10⁻¹⁴° | 4.18×10⁻¹⁶° | 2.78×10⁻¹⁵° |
+| Height | 1.30×10⁻⁸ m | 6.30×10⁻¹⁰ m | 1.29×10⁻⁹ m |
 
 ### Important distinction: conversion precision vs real-world accuracy
 
@@ -179,13 +179,18 @@ This document distinguishes three categories of error:
 
 ## Validation Scope
 
-`test_scientific_evidence.py` validates **Python reimplementations** of the
-Blood coordinate formulas against PROJ WGS84 geodesic. The Python and Blood
-formulas use identical mathematical expressions and constants. However, the
-compiled Blood code has not yet been directly compared against PROJ. The
-existing Blood/Python HGT parity tests (16 readings) confirm that the two
-implementations agree on elevation queries, but direct coordinate-formula
-parity testing is planned for v0.2.0.
+Two independent validation paths exist:
+
+1. **`test_scientific_evidence.py`** validates **Python reimplementations** of
+   the Blood coordinate formulas against PROJ WGS84 geodesic (22 tests).
+
+2. **`test_coordinate_conversions.py`** validates the **compiled Blood binary**
+   (`coord_query`) directly against pyproj (EPSG:4979 ↔ EPSG:4978) across
+   184 test points (18 tests). This exercises the actual compiled code, not a
+   Python reimplementation.
+
+The existing Blood/Python HGT parity tests (16 readings) additionally confirm
+that the two implementations agree on elevation queries.
 
 ## Recommendation
 

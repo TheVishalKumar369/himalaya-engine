@@ -161,16 +161,16 @@ Conversion functions: `geo_to_world_x/z`, `world_to_lat/lon`, `elev_to_world_y`,
 ### Coordinate Conversions (Phase 2.2 — compiled Blood vs PROJ)
 
 Measured by running the actual compiled `coord_query` binary and comparing
-output against pyproj (EPSG:4979 ↔ EPSG:4978). 176 test points across
+output against pyproj (EPSG:4979 ↔ EPSG:4978). 184 test points across
 Nepal and global edge cases. See `test_coordinate_conversions.py`.
 
 | Conversion | Max error | Mean error | Notes |
 |---|---|---|---|
-| Geodetic→ECEF (forward) | **0.000000 m** | 0.000000 m | Exact match with PROJ |
-| ECEF→Geodetic latitude (inverse vs PROJ) | 0.049 mm | 0.0004 mm | Bowring vs PROJ algorithm difference |
-| ECEF→Geodetic height (inverse vs PROJ) | 0.026 mm | 0.000 mm | |
-| Round-trip latitude | 2.8 nm | 0.8 nm | Forward + inverse accumulation |
-| Round-trip height | 0.000 mm | 0.000 mm | Below f64 measurement resolution |
+| Geodetic→ECEF (forward) | 5.12e-9 m | 3.49e-9 m | f64 rounding-order difference |
+| ECEF→Geodetic latitude (inverse vs PROJ) | 1.24 mm | 7.25e-6 mm | Bowring vs PROJ at orbital altitude |
+| ECEF→Geodetic height (inverse vs PROJ) | 1.31e-3 m | 7.50e-6 m | Bowring vs PROJ at orbital altitude |
+| Round-trip latitude | 1.07e-13° | 7.20e-15° | Forward + inverse accumulation |
+| Round-trip height | 1.30e-8 m | 6.30e-10 m | Sub-nanometer at ground level |
 
 ### Equirectangular Projection (Phase A — Python reimplementations vs PROJ)
 

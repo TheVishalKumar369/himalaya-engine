@@ -171,7 +171,7 @@ geodetic↔ECEF conversion functions, independently verified against pyproj.
 | `examples/coord_query/` | New: headless coordinate conversion tool |
 | `workspace.blood` | Added coord_query to workspace members |
 | `test_headless_terrain.py` | Strengthened: false-positive-prone tests now require numerical validation |
-| `test_coordinate_conversions.py` | New: 176-point verification against pyproj (18 tests) |
+| `test_coordinate_conversions.py` | New: 184-point verification against pyproj (18 tests, 180 valid + 4 invalid) |
 | `scripts/test.sh` | Added coord_query build and coordinate verification stage |
 
 ### Commits
@@ -198,26 +198,28 @@ b1e4daa test: add independent coordinate conversion verification (176 points)
 | Build coord_query | PASS |
 | Headless terrain tests (22 tests) | 22/22 PASS |
 | HGT parity check (16 readings) | 16/16 PASS |
-| Coordinate conversions (18 tests, 176 pts) | 18/18 PASS |
+| Coordinate conversions (18 tests, 184 pts) | 18/18 PASS |
 | **Total** | **13/13 stages, 0 failures** |
 
-### Numerical Results
+### Numerical Results (180 valid points including orbital altitudes)
 
 | Measurement | Max | Mean | RMS |
 |---|---|---|---|
-| Forward ECEF vs PROJ (3D) | 0.000000 m | 0.000000 m | 0.000000 m |
-| Inverse lat vs PROJ | 0.049 mm | 0.0004 mm | 0.004 mm |
-| Inverse height vs PROJ | 0.026 mm | 0.000 mm | 0.002 mm |
-| Round-trip lat | 2.8 nm | 0.8 nm | 1.1 nm |
-| Round-trip height | 0.000 mm | 0.000 mm | 0.000 mm |
+| Forward ECEF vs PROJ (3D) | 5.1223e-09 m | 3.4893e-09 m | 3.6315e-09 m |
+| Inverse lat vs PROJ | 1.1094e-08° (1.24 mm) | 6.5122e-11° | 8.2756e-10° |
+| Inverse lon vs PROJ | 2.8422e-14° (2.8 nm) | 2.0915e-16° | 2.2469e-15° |
+| Inverse height vs PROJ | 1.3119e-03 m | 7.4965e-06 m | 9.7805e-05 m |
+| Round-trip lat | 1.07e-13° | 7.20e-15° | 1.25e-14° |
+| Round-trip height | 1.3039e-08 m | 6.3034e-10 m | 1.2864e-09 m |
+
+Note: Inverse lat/height max errors occur at ISS orbit altitude (408 km, 45°N)
+where Bowring's method and PROJ's algorithm diverge. Ground-level errors are
+sub-millimeter across all components.
 
 ## Outstanding Technical Debt
 
-- `METERS_PER_DEG_LAT` constant is unused after ellipsoidal migration (dead code)
-- `DEG_TO_RAD` duplicated across modules (terrain.blood and coordinates.blood use same namespace)
 - hgt_query hardcodes N28E083 tile path
 - 15-parameter shader update function (should be a struct)
-- WGS84_A/WGS84_E2 duplicated between geospatial.blood and coordinates.blood
 
 ## Next Planned Milestone
 

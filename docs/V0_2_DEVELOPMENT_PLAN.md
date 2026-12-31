@@ -164,7 +164,7 @@ For regions larger than ~50km, f32 vertex positions lose sub-meter precision. Ne
 | Single tile, HD 630 | 30+ FPS (unchanged) |
 | 4 adjacent tiles, HD 630 | ~15 FPS without LOD |
 | 4 adjacent tiles, GTX 1050 | 30+ FPS |
-| Coordinate conversion | < 1 microsecond per point |
+| Coordinate conversion | < 1 microsecond per point (estimate, not benchmarked) |
 | Camera-relative transform | < 0.1ms per frame |
 
 ## Constraints
