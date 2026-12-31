@@ -1,21 +1,49 @@
 # HIMALAYA Engine
 
-**An experimental, open-source 3D geospatial engine built in Blood, starting with the geography of Nepal.**
+**An open-source 3D geospatial engine built in Blood, starting with the geography of Nepal.**
 
 > **Status: v0.1.0-alpha** — Early development preview. The engine renders real-world elevation data with interactive navigation, geographic coordinate display, and elevation queries. Scientific accuracy is unvalidated. Not production-ready.
 
-## What It Does
+## What Is HIMALAYA Engine?
 
-HIMALAYA Engine loads real-world elevation data and renders interactive 3D terrain with:
+HIMALAYA Engine is a reusable 3D terrain engine for loading, querying, and rendering real-world elevation data. It is extracted from a private game project but is fully independent — any Blood developer can use the engine library to build their own geospatial application.
+
+The engine currently covers a pilot region in the Annapurna range of Nepal (28.2–28.7°N, 83.6–84.1°E), with architecture designed for future multi-tile streaming across larger regions.
+
+### Core Capabilities
 
 - **Geographic elevation queries** — select a location, get source elevation at both native HGT resolution (~30m) and processed grid resolution
 - **Source/render separation** — rendering exaggeration never alters scientific measurements
-- **Native HGT reader** — query original elevation tiles directly at 1-arcsecond resolution
+- **Native HGT reader** — query original elevation tiles directly at 1-arcsecond resolution (no Python dependency at runtime)
+- **WGS84 ellipsoidal scaling** — sub-meter NS accuracy, correct EW proportions at tile midpoint
 - **Coordinate display** — real-time latitude, longitude, and elevation with correct decimal formatting
-- **Multiple render modes** — standard, albedo, normals, snow mask, materials, lighting, atmosphere, elevation
+- **Multiple render modes** — standard, albedo, normals, snow mask, materials, lighting, atmosphere, elevation (10 total)
 - **Cinematic rendering** — procedural materials, snow system, atmospheric perspective, ACES tonemapping
 - **Scientific data panel** — dataset source, CRS, vertical datum, resolution, validation status
-- **Offline operation** — no network, no cloud, no GPU compute required
+- **Offline operation** — no network, no cloud services, no GPU compute required
+
+## Why Blood?
+
+[Blood](https://blood-lang.org/) is a systems-level language with explicit ownership semantics (`move`/`view`), compile-time memory safety, and dependency injection (`needs { ... }`). It compiles to native code via C.
+
+For a geospatial engine, Blood provides:
+
+- **Predictable performance** — no GC pauses during rendering or large dataset processing
+- **Memory safety** — ownership tracking prevents use-after-free in terrain chunk management
+- **Clear GPU boundaries** — `needs { raylib.Backend }` makes GPU dependencies explicit in function signatures, so headless tools (like `hgt_query`) never accidentally link graphics code
+- **Lightweight binary** — the full viewer builds to ~900KB
+
+Blood is early-stage (toolchain v0.0.23), which means limited ecosystem and tooling compared to Rust or C++. This project serves as both a real-world test of Blood for systems programming and a standalone geospatial engine.
+
+## How Blood, raylib, and Python Fit Together
+
+| Component | Role | When It Runs |
+|---|---|---|
+| **Blood** (engine library + examples) | All runtime code: terrain loading, coordinate math, elevation queries, rendering, camera | At runtime |
+| **raylib** (via `raylib-blood` bindings) | Windowing, OpenGL context, input, mesh upload, shader compilation, texture management | At runtime (linked) |
+| **Python** (`tools/geospatial/`) | Offline terrain processing: downloads HGT tiles, resamples to engine format, generates metadata JSON, runs validation tests | Build time / test time only |
+
+Python is never required at runtime. The engine reads preprocessed `.raw` heightmaps and `.json` metadata, or loads `.hgt` tiles directly via the native Blood HGT reader. Python exists for two purposes: preparing terrain datasets and providing an independent reference implementation for correctness testing.
 
 ## Quick Start
 
@@ -25,6 +53,7 @@ HIMALAYA Engine loads real-world elevation data and renders interactive 3D terra
 - [Blood](https://blood-lang.org/) v0.0.23
 - Python 3.9+ (for terrain processing and tests)
 - Clang 16+ (for raylib C backend)
+- OpenGL 3.3 capable GPU
 
 ### Build
 
@@ -63,6 +92,15 @@ blood build hello_terrain.main -o build/hello_terrain
 
 This renders procedural terrain generated from noise functions. No geographic datasets or downloads required.
 
+### Verification
+
+```bash
+# Run the full local verification suite
+./scripts/test.sh
+```
+
+This runs Blood type checking, all Python test suites (84 tests), Blood/Python HGT parity checks (16 readings), and compiles all three examples. All verification is local — see [CI Status](#ci-status) below.
+
 ### Controls
 
 | Key | Action |
@@ -96,18 +134,18 @@ This renders procedural terrain generated from noise functions. No geographic da
 
 ```
 himalaya-engine/
-    engine/                 # Reusable engine library
-        core.blood          # Window, lifecycle, configuration
+    engine/                 # Reusable engine library (namespace: himalaya_engine)
+        core.blood          # Window lifecycle, configuration
         math.blood          # Noise, interpolation, utility math
-        camera.blood        # FPS camera with fly controls
-        geospatial.blood    # WGS84 coordinates, geographic bounds, dataset info
-        terrain.blood       # Source/render terrain, heightmap loading, chunk meshes
+        camera.blood        # FPS fly camera with controls
+        geospatial.blood    # WGS84 coordinates, ellipsoidal scaling, geographic bounds
+        terrain.blood       # Source/render terrain, heightmap, chunk meshes, picking
         rendering.blood     # Shader management, sky rendering, render modes
         hgt.blood           # Native HGT tile reader (no GPU dependency)
-        metadata.blood      # Dataset metadata loader (JSON)
+        metadata.blood      # Dataset metadata loader with JSON validation
     shaders/terrain/        # GLSL 330 vertex and fragment shaders
     examples/
-        nepal_viewer/       # Interactive Nepal terrain viewer
+        nepal_viewer/       # Interactive Nepal terrain viewer (requires datasets)
         hgt_query/          # Headless HGT elevation query tool
         hello_terrain/      # Synthetic offline demo (no datasets needed)
     tools/geospatial/       # Python terrain processing pipeline
@@ -122,9 +160,17 @@ The engine strictly separates measured data from visual representation:
 - **Source terrain** holds original elevations in meters. Geographic queries always return source values.
 - **Render terrain** holds GPU meshes with visual exaggeration, materials, and effects.
 
-Changing vertical exaggeration from 1.0x to 1.5x makes mountains appear steeper, but `source_elevation_m()` still returns the original measurement.
+Changing vertical exaggeration from 1.0x to 1.5x makes mountains appear steeper, but `source_elevation_m()` still returns the original measurement. This invariant is enforced by tests.
 
-## Terrain Data
+### Working Examples
+
+| Example | Description | Datasets Required |
+|---|---|---|
+| `hello_terrain` | Procedural terrain from noise functions | None |
+| `nepal_viewer` | Interactive Annapurna region viewer with full HUD | Yes (`./scripts/download_terrain.sh`) |
+| `hgt_query` | Headless elevation query tool (reads queries.json, outputs readings.json) | Synthetic tiles generated at build time |
+
+## Geographic Data Sources
 
 The Nepal viewer uses elevation tiles from the Mapzen Terrain Tiles service:
 
@@ -153,45 +199,68 @@ This engine is experimental and under scientific validation.
 - The 512x512 processed grid reduces resolution from ~30m to ~109m
 - EGM96 geoid heights assumed, not ellipsoidal heights
 - No independent field validation has been performed
-- Equirectangular projection introduces **248m max distance error** over the 0.5° pilot region (measured against PROJ WGS84 geodesic; see `test_scientific_evidence.py` and [ACCURACY.md](ACCURACY.md))
+- Ellipsoidal equirectangular projection: NS error eliminated (0.00m full-tile), EW error **±116m at tile edges** (0.24%, inherent to equirectangular projection). See [ACCURACY.md](ACCURACY.md) and `test_scientific_evidence.py`
 - Not suitable for navigation, construction, or safety-critical applications
 
-## Minimum Tested Hardware
+For detailed error measurements and budget, see [ACCURACY.md](ACCURACY.md) and [SCIENTIFIC_VALIDATION.md](SCIENTIFIC_VALIDATION.md).
 
-| Component | Spec |
+## Hardware Requirements
+
+| Component | Minimum Tested |
 |---|---|
-| CPU | Intel i7-7700HQ (2017) |
-| GPU | Intel HD Graphics 630 |
+| CPU | Intel i7-7700HQ (4C/8T, 2017) |
+| GPU | Intel HD Graphics 630 (OpenGL 3.3) |
+| Dedicated GPU | Optional (GTX 1050 Mobile tested) |
 | RAM | 16 GB |
+| Disk | ~100 MB (source + datasets + build artifacts) |
 | Resolution | 1600x900 |
-| FPS | 30+ target |
+| Target FPS | 30+ on integrated graphics |
 
-## Technology
+The engine is designed for modest hardware. No GPU compute (CUDA/OpenCL/Vulkan) is required. All terrain processing is CPU-based. The dedicated GPU is optional — integrated Intel HD 630 sustains 30+ FPS at 1600x900 with procedural materials enabled.
+
+## Technology Stack
 
 | Component | Technology |
 |---|---|
-| Language | Blood v0.0.23 |
+| Language | [Blood](https://blood-lang.org/) v0.0.23 |
 | Graphics | raylib-blood (raylib 6.5-dev) |
 | Graphics API | OpenGL 3.3 / GLSL 330 |
 | Terrain data | Mapzen Terrain Tiles (composite, includes NASA SRTM) |
-| Processing | Python 3 |
+| Processing & tests | Python 3.9+ |
+| Geospatial validation | pyproj (PROJ WGS84 geodesic reference) |
+
+## CI Status
+
+Hosted CI (GitHub Actions) is currently **unavailable** due to an external account restriction unrelated to this project. The CI workflow exists (`.github/workflows/`) but cannot run.
+
+All verification is performed locally using `./scripts/test.sh`, which runs:
+
+1. Blood type checking
+2. Python reference tests (9 tests)
+3. Python terrain processing regression tests (12 tests)
+4. Python validation suite (41 tests)
+5. Python scientific evidence tests (22 tests)
+6. Blood HGT parity checks (16 synthetic readings)
+7. Blood build verification (all 3 examples)
+
+**Latest local result: 84 Python tests passing, 16 parity readings matching, all examples building.**
+
+Contributors should run `./scripts/test.sh` before submitting changes.
 
 ## Geospatial Reference Tests
 
 The repository includes a Python reference implementation and synthetic parity tests:
 
 ```bash
-# Run reference tests
-python3 -m unittest test_reference -v
+# Run all test suites
+./scripts/test.sh
 
-# Generate synthetic test fixture
-python3 parity.py synthetic-test
-
-# Query a tile
-python3 reference.py synthetic-test/N28E083.hgt 28.5 83.5 --source synthetic --vertical arbitrary
+# Or run individual suites:
+python3 -m unittest test_reference -v          # HGT reader correctness
+python3 -m unittest test_process_terrain -v    # Processing pipeline
+python3 -m unittest test_validation -v         # Comprehensive validation
+python3 -m unittest test_scientific_evidence -v # Ellipsoidal formulas vs PROJ
 ```
-
-See the [input contract](#input-contract) below for the HGT format specification.
 
 ## Input Contract
 
@@ -199,16 +268,32 @@ Uncompressed one-degree HGT with 1201 or 3601 point samples per edge, north row 
 
 ## Future Roadmap
 
+### Completed (v0.1.0-alpha)
+
 - [x] Native Blood HGT reader (engine/hgt.blood)
 - [x] Mouse-based terrain point selection with coordinate display
-- [x] Metric geographic scaling (separate NS/EW at correct latitude)
+- [x] WGS84 ellipsoidal metric scaling (separate NS/EW, sub-meter NS accuracy)
 - [x] Native HGT elevation service integrated into viewer (multi-tile support)
 - [x] Validity mask support for void/nodata pixel tracking
 - [x] Synthetic offline demonstration (no datasets needed)
+- [x] Ray-triangle terrain picking (exact intersection)
+- [x] 84 Python tests + 16 Blood parity readings
+- [x] Scientific error budget documented and measured against PROJ
+
+### Planned (v0.2.0)
+
+- [ ] WGS84 geodetic / ECEF / local ENU coordinate conversion APIs
+- [ ] Camera-relative floating-origin rendering
+- [ ] Horizontal and vertical datum handling
+- [ ] Multi-tile terrain streaming
+- [ ] Independent PROJ validation for coordinate transforms
+
+### Future
+
 - [ ] Photographic texture materials (CC0 albedo maps)
 - [ ] LOD terrain streaming
 - [ ] Copernicus DEM GLO-30 support
-- [ ] Multiple dataset regions
+- [ ] Multiple dataset regions beyond Nepal
 - [ ] Measurement tools (distance, slope, profile)
 - [ ] Scientific validation against surveyed reference points
 

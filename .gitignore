@@ -19,6 +19,9 @@ readings.json
 datasets/nepal/*.raw
 datasets/nepal/*.mask
 
+# Internal working documents
+SESSION_HANDOFF.md
+
 # Credentials and env
 .env
 .env.*

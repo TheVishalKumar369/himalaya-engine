@@ -55,15 +55,15 @@ The core architectural invariant: **rendering modifications never alter scientif
 
 ## Metric Scaling
 
-The engine maps geographic bounds to world coordinates with correct metric proportions:
+The engine maps geographic bounds to world coordinates using WGS84 ellipsoidal scale factors computed at the tile midpoint latitude:
 
-- NS distance: `height_deg * 111320 m/deg`
-- EW distance: `width_deg * 111320 * cos(mid_lat) m/deg`
+- NS distance: `height_deg × M(φ_mid) × π/180` (meridional radius of curvature)
+- EW distance: `width_deg × N(φ_mid) × cos(φ_mid) × π/180` (prime vertical radius)
 - The larger dimension maps to `base_world_size` (default 800 units)
 - The smaller dimension is proportionally shorter
 - `m_per_unit` is constant across both axes (from the larger dimension)
 
-This equirectangular approximation is adequate for the pilot region (~0.5°) but not for large-scale mapping.
+This ellipsoidal equirectangular projection is exact at the midpoint latitude and sub-meter NS accuracy across a 0.5° tile. EW accuracy degrades by ±116m at tile edges due to the inherent projection limitation. See [ACCURACY.md](ACCURACY.md) for measured error values.
 
 ## Terrain Chunk System
 
@@ -110,14 +110,13 @@ Conversion functions: `geo_to_world_x/z`, `world_to_lat/lon`, `elev_to_world_y`,
 Measured against PROJ WGS84 geodesic (see `test_scientific_evidence.py`):
 
 - Geographic coordinates: f64 throughout (~2.5×10⁻¹¹ m precision)
-- World coordinates: f32 (0.0002m max error, measured)
-- Equirectangular projection error: **248m max** over the 0.5° pilot region
-  - NS full-tile: 248m
-  - EW at boundary latitude: 151m
-  - Mean absolute: 77m, RMSE: 116m
-  - Max relative: 0.45%
-- cos(lat) correction computed at the region midpoint latitude
-- u16 quantization: ±0.056m (negligible)
+- World coordinates: f32 (0.0007m max error, measured)
+- Ellipsoidal equirectangular projection (WGS84 M/N radii at midpoint):
+  - NS full-tile error: **0.00 m** (eliminated by ellipsoidal formula)
+  - NS 0.1° segment error: up to 0.33 m
+  - EW at centre latitude: 0.04 m
+  - EW at tile edges: **±116 m** (inherent projection limitation, 0.24%)
+- u16 quantization: ±0.060m (negligible)
 - Dominant error source: upstream data uncertainty (±16m SRTM LE90)
 
 ## Shader Architecture

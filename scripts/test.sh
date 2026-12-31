@@ -1,4 +1,10 @@
 #!/bin/bash
+# Canonical local verification for HIMALAYA Engine.
+# Covers: Blood type check, all Python test suites (including scientific
+# evidence with pyproj), example builds, and Blood/Python HGT parity.
+#
+# This is the single verification entry point. scripts/verify_local.sh
+# delegates here.
 set -e
 export PATH="$HOME/.blood/bin:$PATH"
 export BLOOD_TOOLCHAIN=0.0.23
@@ -7,95 +13,70 @@ cd "$(dirname "$0")/.."
 
 PASS=0
 FAIL=0
+TOTAL=0
 
-echo "=== Blood type checks ==="
-if blood check; then
-    echo "PASS: type check"
-    PASS=$((PASS + 1))
-else
-    echo "FAIL: type check"
-    FAIL=$((FAIL + 1))
+run_check() {
+    local label="$1"
+    shift
+    TOTAL=$((TOTAL + 1))
+    echo ""
+    echo "--- [$TOTAL] $label ---"
+    if "$@" 2>&1; then
+        echo "PASS: $label"
+        PASS=$((PASS + 1))
+    else
+        echo "FAIL: $label"
+        FAIL=$((FAIL + 1))
+    fi
+}
+
+echo "=========================================="
+echo " HIMALAYA Engine — Local Verification"
+echo "=========================================="
+
+# --- Ensure pyproj venv exists for scientific evidence tests ---
+VENV=/tmp/himalaya-venv
+if ! "$VENV/bin/python" -c "import pyproj" 2>/dev/null; then
+    echo ""
+    echo "--- Setting up pyproj venv at $VENV ---"
+    python3 -m venv "$VENV"
+    "$VENV/bin/pip" install --quiet pyproj
 fi
+PYPROJ_PYTHON="$VENV/bin/python"
 
 echo ""
-echo "=== Python reference tests ==="
-if python3 -m unittest test_reference -v 2>&1; then
-    echo "PASS: reference tests"
-    PASS=$((PASS + 1))
-else
-    echo "FAIL: reference tests"
-    FAIL=$((FAIL + 1))
-fi
+echo "=== Stage 1: Blood type check ==="
+run_check "Blood type check" blood check
 
 echo ""
-echo "=== Python process_terrain regression tests ==="
-if python3 -m unittest test_process_terrain -v 2>&1; then
-    echo "PASS: process_terrain regression tests"
-    PASS=$((PASS + 1))
-else
-    echo "FAIL: process_terrain regression tests"
-    FAIL=$((FAIL + 1))
-fi
+echo "=== Stage 2: Python test suites ==="
+run_check "test_reference (9 tests)" python3 -m unittest test_reference -v
+run_check "test_process_terrain (12 tests)" python3 -m unittest test_process_terrain -v
+run_check "test_validation (41 tests)" python3 -m unittest test_validation -v
+run_check "test_scientific_evidence (22 tests)" "$PYPROJ_PYTHON" -m unittest test_scientific_evidence -v
 
 echo ""
-echo "=== Python validation tests ==="
-if python3 -m unittest test_validation -v 2>&1; then
-    echo "PASS: validation tests"
-    PASS=$((PASS + 1))
-else
-    echo "FAIL: validation tests"
-    FAIL=$((FAIL + 1))
-fi
-
-echo ""
-echo "=== Blood HGT parity tests ==="
+echo "=== Stage 3: Blood builds ==="
 mkdir -p build
-if blood build hgt_query.main -o build/hgt_query 2>&1; then
-    echo "Built hgt_query"
-else
-    echo "FAIL: cannot build hgt_query"
-    FAIL=$((FAIL + 1))
-fi
+run_check "Build nepal_viewer" blood build nepal_viewer.main -o build/nepal_viewer
+run_check "Build hgt_query" blood build hgt_query.main -o build/hgt_query
+run_check "Build hello_terrain" blood build hello_terrain.main -o build/hello_terrain
 
+echo ""
+echo "=== Stage 4: Blood/Python HGT parity ==="
 rm -rf synthetic-test
+rm -f readings.json
 python3 parity.py synthetic-test
-
 ./build/hgt_query synthetic-test synthetic-test/queries.json
-
-if python3 parity.py synthetic-test --check readings.json 2>&1; then
-    echo "PASS: 16 parity readings match"
-    PASS=$((PASS + 1))
-else
-    echo "FAIL: parity check"
-    FAIL=$((FAIL + 1))
-fi
+run_check "Parity check (16 readings)" python3 parity.py synthetic-test --check readings.json
 rm -f readings.json
 
 echo ""
-echo "=== Blood build (nepal_viewer) ==="
-if blood build nepal_viewer.main -o build/nepal_viewer 2>&1; then
-    echo "PASS: nepal_viewer builds ($(stat -c%s build/nepal_viewer) bytes)"
-    PASS=$((PASS + 1))
-else
-    echo "FAIL: nepal_viewer build"
-    FAIL=$((FAIL + 1))
-fi
-
-echo ""
-echo "=== Blood build (hello_terrain) ==="
-if blood build hello_terrain.main -o build/hello_terrain 2>&1; then
-    echo "PASS: hello_terrain builds ($(stat -c%s build/hello_terrain) bytes)"
-    PASS=$((PASS + 1))
-else
-    echo "FAIL: hello_terrain build"
-    FAIL=$((FAIL + 1))
-fi
-
-echo ""
-echo "================================"
-echo "Results: $PASS passed, $FAIL failed"
+echo "=========================================="
+echo " Results: $PASS/$TOTAL passed, $FAIL failed"
+echo "=========================================="
 if [ "$FAIL" -gt 0 ]; then
-    echo "SOME TESTS FAILED"
+    echo "SOME CHECKS FAILED"
     exit 1
 fi
-echo "All tests passed."
+echo "All checks passed."

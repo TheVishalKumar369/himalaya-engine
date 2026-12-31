@@ -11,7 +11,7 @@ HIMALAYA Engine is in early alpha development. We welcome bug reports, documenta
 1. Fork the repository
 2. Create a feature branch from `main`
 3. Follow the build instructions in README.md
-4. Run `blood check` and `python3 -m unittest test_reference -v` before submitting
+4. Run the full verification suite before submitting: `./scripts/test.sh`
 
 ## Code Style
 

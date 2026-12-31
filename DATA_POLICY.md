@@ -49,9 +49,9 @@ The engine does not claim validated accuracy for any dataset unless a documented
 
 ## Geographic Projection
 
-The engine uses a simple equirectangular projection with latitude-dependent EW scaling:
+The engine uses an ellipsoidal equirectangular projection with WGS84 scale factors computed at the tile midpoint latitude:
 
-- NS distance: `degrees * 111320 m/deg`
-- EW distance: `degrees * 111320 * cos(mid_latitude) m/deg`
+- NS distance: `degrees × M(φ_mid) × π/180` (meridional radius of curvature)
+- EW distance: `degrees × N(φ_mid) × cos(φ_mid) × π/180` (prime vertical radius)
 
-This is adequate for the pilot region (~0.5 degree extent) but introduces increasing error for larger regions or higher latitudes. The projection is not conformal and does not preserve angles.
+NS accuracy is sub-meter across a 0.5° tile. EW accuracy is exact at the midpoint latitude but degrades by ±116m (0.24%) at tile edges due to the inherent equirectangular projection limitation. The projection is not conformal and does not preserve angles. See [ACCURACY.md](ACCURACY.md) for detailed error measurements.
