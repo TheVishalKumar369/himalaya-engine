@@ -17,6 +17,7 @@ readings.json
 # Raw terrain data (download via scripts/download_terrain.sh)
 *.hgt
 datasets/nepal/*.raw
+datasets/nepal/*.mask
 
 # Credentials and env
 .env

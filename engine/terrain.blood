@@ -298,17 +298,62 @@ pub struct TerrainHit {
     world_pos: raylib.Vector3
 }
 
+priv fn world_to_pixel_x(wx: f32, config: TerrainConfig) -> f32 {
+    (wx / config.world_size_x + 0.5) * config.heightmap_size.to_f32() - 0.5
+}
+
+priv fn world_to_pixel_z(wz: f32, config: TerrainConfig) -> f32 {
+    (wz / config.world_size_z + 0.5) * config.heightmap_size.to_f32() - 0.5
+}
+
+priv fn pixel_to_world_x(px: f32, config: TerrainConfig) -> f32 {
+    ((px + 0.5) / config.heightmap_size.to_f32() - 0.5) * config.world_size_x
+}
+
+priv fn pixel_to_world_z(pz: f32, config: TerrainConfig) -> f32 {
+    ((pz + 0.5) / config.heightmap_size.to_f32() - 0.5) * config.world_size_z
+}
+
+priv fn mesh_vertex_at(source: SourceTerrain, col: u64, row: u64, vert_exag: f32) -> raylib.Vector3 {
+    let config = source.config
+    let hmap_size = config.heightmap_size
+    let pc = std.num.min(col, hmap_size - 1)
+    let pr = std.num.min(row, hmap_size - 1)
+    let elev = source.heightmap[pr * hmap_size + pc]
+    let h = (elev - config.elev_min) / config.m_per_unit * vert_exag
+    let wx = pixel_to_world_x(col.to_f32(), config)
+    let wz = pixel_to_world_z(row.to_f32(), config)
+    raylib.Vector3 { x: wx, y: h, z: wz }
+}
+
+priv fn quad_all_valid(source: SourceTerrain, col: u64, row: u64) -> bool {
+    let size = source.config.heightmap_size
+    source.validity[row * size + col] &&
+    source.validity[row * size + col + 1] &&
+    source.validity[(row + 1) * size + col] &&
+    source.validity[(row + 1) * size + col + 1]
+}
+
 pub fn pick_terrain(
     source: SourceTerrain, config: TerrainConfig,
     ray: raylib.Ray, vert_exag: f32
 ) -> TerrainHit {
+    let hmap_size = config.heightmap_size
     let half_x = config.world_size_x * 0.5
     let half_z = config.world_size_z * 0.5
-    let coarse_step: f32 = 2.0
     let max_dist: f32 = 2000.0
+    let cell_wx = config.world_size_x / (hmap_size - 1).to_f32()
+    let cell_wz = config.world_size_z / (hmap_size - 1).to_f32()
+    let step = if cell_wx < cell_wz { cell_wx } else { cell_wz }
+
+    let best_dist: f32 = max_dist
+    let best_hit = TerrainHit {
+        hit: false, valid: false,
+        world_pos: raylib.Vector3 { x: 0.0, y: 0.0, z: 0.0 }
+    }
+
     let t: f32 = 0.0
     let prev_above: bool = true
-    let prev_t: f32 = 0.0
 
     while t < max_dist {
         let px = ray.position.x + ray.direction.x * t
@@ -316,8 +361,8 @@ pub fn pick_terrain(
         let pz = ray.position.z + ray.direction.z * t
 
         if px < -half_x || px > half_x || pz < -half_z || pz > half_z {
-            t += coarse_step
-            prev_t = t
+            t += step
+            prev_above = true
             continue
         }
 
@@ -325,40 +370,59 @@ pub fn pick_terrain(
         let above = py > terrain_y
 
         if !above && prev_above {
-            let lo = prev_t
-            let hi = t
-            for _refine in 0..16 {
-                let mid = (lo + hi) * 0.5
-                let mx = ray.position.x + ray.direction.x * mid
-                let my = ray.position.y + ray.direction.y * mid
-                let mz = ray.position.z + ray.direction.z * mid
-                let mt = render_terrain_world_y(source, mx, mz, vert_exag)
-                if my > mt {
-                    lo = mid
-                } else {
-                    hi = mid
+            let u = world_to_pixel_x(px, config)
+            let v = world_to_pixel_z(pz, config)
+            let col = u.floor().to_i64()
+            let row = v.floor().to_i64()
+
+            let r_start = if row >= 1 { row - 1 } else { 0 }
+            let r_end = if row + 2 < (hmap_size - 1).to_i64() { row + 2 } else { (hmap_size - 2).to_i64() }
+            let c_start = if col >= 1 { col - 1 } else { 0 }
+            let c_end = if col + 2 < (hmap_size - 1).to_i64() { col + 2 } else { (hmap_size - 2).to_i64() }
+
+            let r = r_start
+            while r <= r_end {
+                let c = c_start
+                while c <= c_end {
+                    let cu = c.to_u64()
+                    let ru = r.to_u64()
+                    let is_valid = quad_all_valid(source, cu, ru)
+
+                    let v00 = mesh_vertex_at(source, cu, ru, vert_exag)
+                    let v10 = mesh_vertex_at(source, cu + 1, ru, vert_exag)
+                    let v01 = mesh_vertex_at(source, cu, ru + 1, vert_exag)
+                    let v11 = mesh_vertex_at(source, cu + 1, ru + 1, vert_exag)
+
+                    let rc1 = raylib.get_ray_collision_triangle(ray, v01, v10, v00)
+                    if rc1.hit && rc1.distance < best_dist {
+                        best_dist = rc1.distance
+                        best_hit = TerrainHit {
+                            hit: true, valid: is_valid,
+                            world_pos: rc1.point
+                        }
+                    }
+
+                    let rc2 = raylib.get_ray_collision_triangle(ray, v01, v11, v10)
+                    if rc2.hit && rc2.distance < best_dist {
+                        best_dist = rc2.distance
+                        best_hit = TerrainHit {
+                            hit: true, valid: is_valid,
+                            world_pos: rc2.point
+                        }
+                    }
+                    c += 1
                 }
+                r += 1
             }
-            let final_t = (lo + hi) * 0.5
-            let fx = ray.position.x + ray.direction.x * final_t
-            let fy = ray.position.y + ray.direction.y * final_t
-            let fz = ray.position.z + ray.direction.z * final_t
-            let se = source_elevation_bilinear(source, fx, fz)
-            return TerrainHit {
-                hit: true
-                valid: source_elev_valid(se)
-                world_pos: raylib.Vector3 { x: fx, y: fy, z: fz }
+
+            if best_hit.hit {
+                return best_hit
             }
         }
         prev_above = above
-        prev_t = t
-        t += coarse_step
+        t += step
     }
-    TerrainHit {
-        hit: false
-        valid: false
-        world_pos: raylib.Vector3 { x: 0.0, y: 0.0, z: 0.0 }
-    }
+    best_hit
 }
 
 priv fn build_terrain_chunk(
@@ -372,13 +436,14 @@ priv fn build_terrain_chunk(
     let grid_n = config.grid_n
     let m_per_unit = config.m_per_unit
 
-    let verts_per_side = chunk_pix
-    let stride = verts_per_side + 1
-    let num_verts = stride * stride
-    let num_tris = verts_per_side * verts_per_side * 2
-
     let px_start = chunk_x * chunk_pix
     let pz_start = chunk_z * chunk_pix
+    let verts_x = std.num.min(chunk_pix + 1, hmap_size - px_start)
+    let verts_z = std.num.min(chunk_pix + 1, hmap_size - pz_start)
+    let quads_x = verts_x - 1
+    let quads_z = verts_z - 1
+    let num_verts = verts_x * verts_z
+    let max_tris = quads_x * quads_z * 2
 
     let chunk_world_x = config.world_size_x / grid_n.to_f32()
     let chunk_world_z = config.world_size_z / grid_n.to_f32()
@@ -389,18 +454,21 @@ priv fn build_terrain_chunk(
         vertices: Vec.filled(num_verts * 3, 0.0)
         normals: Vec.filled(num_verts * 3, 0.0)
         texcoords: Vec.filled(num_verts * 2, 0.0)
-        indices: Vec.filled(num_tris * 3, 0)
+        indices: Vec.filled(max_tris * 3, 0)
     }
 
-    for iz in 0..stride {
-        for ix in 0..stride {
-            let idx = iz * stride + ix
+    for iz in 0..verts_z {
+        for ix in 0..verts_x {
+            let idx = iz * verts_x + ix
             let vert_px = px_start + ix
             let vert_pz = pz_start + iz
-            let px = std.num.min(vert_px, hmap_size - 1)
-            let pz = std.num.min(vert_pz, hmap_size - 1)
-            let elev = source.heightmap[pz * hmap_size + px]
-            let h = (elev - config.elev_min) / m_per_unit
+            let elev = source.heightmap[vert_pz * hmap_size + vert_px]
+            let is_valid = source.validity[vert_pz * hmap_size + vert_px]
+            let h = if is_valid {
+                (elev - config.elev_min) / m_per_unit
+            } else {
+                0.0
+            }
 
             let wx = ((vert_px.to_f32() + 0.5) / hmap_size.to_f32() - 0.5) * config.world_size_x
             let wz = ((vert_pz.to_f32() + 0.5) / hmap_size.to_f32() - 0.5) * config.world_size_z
@@ -414,13 +482,13 @@ priv fn build_terrain_chunk(
         }
     }
 
-    let cell_x = chunk_world_x / verts_per_side.to_f32()
-    let cell_z = chunk_world_z / verts_per_side.to_f32()
-    for iz in 0..stride {
-        for ix in 0..stride {
-            let idx = iz * stride + ix
-            let px = std.num.min(px_start + ix, hmap_size - 1)
-            let pz = std.num.min(pz_start + iz, hmap_size - 1)
+    let cell_x = chunk_world_x / quads_x.to_f32()
+    let cell_z = chunk_world_z / quads_z.to_f32()
+    for iz in 0..verts_z {
+        for ix in 0..verts_x {
+            let idx = iz * verts_x + ix
+            let px = px_start + ix
+            let pz = pz_start + iz
 
             let h_left = if px >= 1 { source.heightmap[pz * hmap_size + (px - 1)] } else { source.heightmap[pz * hmap_size + px] }
             let h_right = source.heightmap[pz * hmap_size + std.num.min(px + 1, hmap_size - 1)]
@@ -444,17 +512,35 @@ priv fn build_terrain_chunk(
     }
 
     let tri: u64 = 0
-    for iz in 0..verts_per_side {
-        for ix in 0..verts_per_side {
-            let v = iz * stride + ix
-            data.indices[tri * 3] = (v + stride).to_u16()
-            data.indices[tri * 3 + 1] = (v + 1).to_u16()
-            data.indices[tri * 3 + 2] = v.to_u16()
-            tri += 1
-            data.indices[tri * 3] = (v + stride).to_u16()
-            data.indices[tri * 3 + 1] = (v + stride + 1).to_u16()
-            data.indices[tri * 3 + 2] = (v + 1).to_u16()
-            tri += 1
+    for iz in 0..quads_z {
+        for ix in 0..quads_x {
+            let gx = px_start + ix
+            let gz = pz_start + iz
+            let all_valid = source.validity[gz * hmap_size + gx] &&
+                source.validity[gz * hmap_size + gx + 1] &&
+                source.validity[(gz + 1) * hmap_size + gx] &&
+                source.validity[(gz + 1) * hmap_size + gx + 1]
+
+            let v = iz * verts_x + ix
+            if all_valid {
+                data.indices[tri * 3] = (v + verts_x).to_u16()
+                data.indices[tri * 3 + 1] = (v + 1).to_u16()
+                data.indices[tri * 3 + 2] = v.to_u16()
+                tri += 1
+                data.indices[tri * 3] = (v + verts_x).to_u16()
+                data.indices[tri * 3 + 1] = (v + verts_x + 1).to_u16()
+                data.indices[tri * 3 + 2] = (v + 1).to_u16()
+                tri += 1
+            } else {
+                data.indices[tri * 3] = 0
+                data.indices[tri * 3 + 1] = 0
+                data.indices[tri * 3 + 2] = 0
+                tri += 1
+                data.indices[tri * 3] = 0
+                data.indices[tri * 3 + 1] = 0
+                data.indices[tri * 3 + 2] = 0
+                tri += 1
+            }
         }
     }
 
