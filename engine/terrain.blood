@@ -2,7 +2,6 @@ namespace himalaya_engine
 
 pub const VOID_VALUE: i16 = -32768
 pub const DEG_TO_RAD: f64 = 3.14159265358979323846 / 180.0
-pub const METERS_PER_DEG_LAT: f64 = 111320.0
 
 @derive(Copy)
 pub struct TerrainConfig {

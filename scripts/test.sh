@@ -79,7 +79,7 @@ rm -f readings.json
 
 echo ""
 echo "=== Stage 6: Coordinate conversion verification ==="
-run_check "Coordinate conversions (18 tests, 176 points)" "$PYPROJ_PYTHON" -m unittest test_coordinate_conversions -v
+run_check "Coordinate conversions (18 tests, 184 points)" "$PYPROJ_PYTHON" -m unittest test_coordinate_conversions -v
 
 echo ""
 echo "=========================================="
