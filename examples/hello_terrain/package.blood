@@ -1,0 +1,6 @@
+Package {
+    name: "hello_terrain"
+    version: "0.1.0"
+    entry: "hello_terrain.main"
+    deps: [Dep { name: "raylib", allow_ffi: true }, Dep { name: "himalaya_engine" }]
+}

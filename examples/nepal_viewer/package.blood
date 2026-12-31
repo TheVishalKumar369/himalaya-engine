@@ -1,0 +1,6 @@
+Package {
+    name: "nepal_viewer"
+    version: "0.1.0"
+    entry: "nepal_viewer.main"
+    deps: [Dep { name: "raylib", allow_ffi: true }, Dep { name: "himalaya_engine" }]
+}

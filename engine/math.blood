@@ -1,0 +1,72 @@
+namespace himalaya_engine
+
+pub fn lerp_f32(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+pub fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
+    let result = a.to_f32() + (b.to_f32() - a.to_f32()) * t
+    std.num.clamp(result, 0.0, 255.0).to_u64().to_u8()
+}
+
+pub fn smoothstep(t: f32) -> f32 {
+    let c = std.num.clamp(t, 0.0, 1.0)
+    c * c * (3.0 - 2.0 * c)
+}
+
+pub fn noise_hash(ix: u64, iy: u64) -> f32 {
+    let n = ix * 73856093 ^ iy * 19349663
+    let h = (n ^ (n >> 13)) * 1046527
+    (h % 100000).to_f32() / 100000.0
+}
+
+pub fn value_noise(x: f32, y: f32) -> f32 {
+    let ox = x + 50000.0
+    let oy = y + 50000.0
+    let ix = ox.floor().to_u64()
+    let iy = oy.floor().to_u64()
+    let fx = ox - ox.floor()
+    let fy = oy - oy.floor()
+    let sx = smoothstep(fx)
+    let sy = smoothstep(fy)
+    let v00 = noise_hash(ix, iy)
+    let v10 = noise_hash(ix + 1, iy)
+    let v01 = noise_hash(ix, iy + 1)
+    let v11 = noise_hash(ix + 1, iy + 1)
+    let a = v00 + (v10 - v00) * sx
+    let b = v01 + (v11 - v01) * sx
+    a + (b - a) * sy
+}
+
+pub fn fbm(x: f32, y: f32, octaves: u64) -> f32 {
+    let sum: f32 = 0.0
+    let freq: f32 = 1.0
+    let amp: f32 = 1.0
+    let total: f32 = 0.0
+    for _i in 0..octaves {
+        sum += value_noise(x * freq, y * freq) * amp
+        total += amp
+        freq *= 2.0
+        amp *= 0.5
+    }
+    sum / total
+}
+
+pub fn ridged_noise(x: f32, y: f32, octaves: u64) -> f32 {
+    let sum: f32 = 0.0
+    let freq: f32 = 1.0
+    let amp: f32 = 1.0
+    let prev: f32 = 1.0
+    let total: f32 = 0.0
+    for _i in 0..octaves {
+        let n = value_noise(x * freq, y * freq)
+        let ridge = 1.0 - std.f32.abs(n * 2.0 - 1.0)
+        let w = ridge * ridge * prev
+        sum += w * amp
+        total += amp
+        prev = ridge
+        freq *= 2.03
+        amp *= 0.5
+    }
+    sum / total
+}

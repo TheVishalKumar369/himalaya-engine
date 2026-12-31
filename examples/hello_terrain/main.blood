@@ -1,0 +1,167 @@
+namespace hello_terrain
+
+pub fn main() {
+    provide { std.sys.Host, raylib.Backend } {
+        let args = std.os.args()
+        let screenshot_mode = args.contains("--screenshot")
+
+        let width: i32 = 1280
+        let height: i32 = 720
+        himalaya_engine.init_window(himalaya_engine.EngineConfig {
+            width, height,
+            title: "HIMALAYA Engine — Synthetic Terrain Demo",
+            target_fps: 60,
+            benchmark_mode: false,
+        })
+        defer himalaya_engine.close_window()
+
+        let hmap_size: u64 = 256
+        let grid_n: u64 = 4
+        let elev_min: f32 = 0.0
+        let elev_max: f32 = 2000.0
+        let bounds = himalaya_engine.geo_bounds(0.0, 1.0, 0.0, 1.0)
+
+        let world_size: f32 = 400.0
+        let config = himalaya_engine.terrain_config(
+            world_size, grid_n, hmap_size,
+            elev_min, elev_max, bounds
+        )
+
+        let total = hmap_size * hmap_size
+        let heights: Vec<f32> = Vec.filled(total, 0.0)
+        for iz in 0..hmap_size {
+            for ix in 0..hmap_size {
+                let u = ix.to_f32() / hmap_size.to_f32()
+                let v = iz.to_f32() / hmap_size.to_f32()
+                let n = himalaya_engine.fbm(u * 4.0, v * 4.0, 6)
+                let ridge = himalaya_engine.ridged_noise(u * 3.0 + 10.0, v * 3.0 + 10.0, 5)
+                let elev = elev_min + (n * 0.6 + ridge * 0.4) * (elev_max - elev_min)
+                heights[iz * hmap_size + ix] = elev
+            }
+        }
+
+        let source = himalaya_engine.synthetic_source_terrain(move heights, config)
+
+        let terrain_shader = himalaya_engine.load_terrain_shader(
+            "shaders/terrain/terrain.vs",
+            "shaders/terrain/terrain.fs"
+        )
+        let shader = himalaya_engine.terrain_shader_program(terrain_shader)
+        let render_terrain = himalaya_engine.load_render_terrain(source, shader)
+
+        let cam = himalaya_engine.init_fly_camera(0.0, 80.0, -150.0, 1.5708, -0.2)
+
+        let time: f32 = 0.0
+        let vert_exag: f32 = 1.0
+        let vert_exag_idx: u64 = 1
+        let render_mode: u64 = 0
+        let show_wireframe: bool = false
+
+        let pick_active: bool = false
+        let pick_lat: f64 = 0.0
+        let pick_lon: f64 = 0.0
+        let pick_elev: f32 = 0.0
+
+        let frame: u64 = 0
+
+        while !himalaya_engine.should_close() {
+            let dt = himalaya_engine.get_dt()
+            time += dt
+
+            himalaya_engine.update_fly_camera(mut cam, dt)
+
+            if raylib.is_key_pressed(raylib.KEY_E) {
+                vert_exag_idx = (vert_exag_idx + 1) % 4
+                vert_exag = if vert_exag_idx == 0 { 0.8 }
+                    else if vert_exag_idx == 1 { 1.0 }
+                    else if vert_exag_idx == 2 { 1.5 }
+                    else { 2.0 }
+            }
+            if raylib.is_key_pressed(raylib.KEY_V) {
+                render_mode = (render_mode + 1) % himalaya_engine.RENDER_MODE_COUNT
+            }
+            if raylib.is_key_pressed(raylib.KEY_F3) { show_wireframe = !show_wireframe }
+            if raylib.is_key_pressed(raylib.KEY_F8) {
+                himalaya_engine.take_screenshot("captures/synthetic_screenshot.png")
+            }
+
+            if raylib.is_mouse_button_pressed(raylib.MOUSE_BUTTON_LEFT) {
+                let cam_view = himalaya_engine.camera_view(cam)
+                let mouse_pos = raylib.get_mouse_position()
+                let ray = raylib.get_screen_to_world_ray(mouse_pos, cam_view)
+                let hit = himalaya_engine.pick_terrain(source, config, ray, vert_exag)
+                if hit.hit {
+                    pick_active = true
+                    pick_lat = himalaya_engine.world_to_lat(hit.world_pos.z, config)
+                    pick_lon = himalaya_engine.world_to_lon(hit.world_pos.x, config)
+                    let src = himalaya_engine.source_elevation_bilinear(source, hit.world_pos.x, hit.world_pos.z)
+                    pick_elev = himalaya_engine.source_elev_height(src)
+                }
+            }
+
+            let cam_pos = himalaya_engine.camera_position(cam)
+            let sun_dir = raylib.Vector3 { x: 0.3, y: 0.8, z: -0.2 }
+            let sun_color = raylib.Vector3 { x: 0.95, y: 0.90, z: 0.80 }
+            let ambient = raylib.Vector3 { x: 0.15, y: 0.18, z: 0.25 }
+            let fog_color = raylib.Vector3 { x: 0.65, y: 0.72, z: 0.82 }
+
+            let elev_scale = himalaya_engine.terrain_m_per_unit(config) / vert_exag
+
+            himalaya_engine.update_terrain_shader(
+                terrain_shader,
+                cam_pos, sun_dir, sun_color, ambient, fog_color,
+                0.0008, elev_min, elev_scale, vert_exag,
+                render_mode, time,
+                true, true, true
+            )
+
+            raylib.begin_drawing()
+            raylib.clear_background(raylib.Color { r: 25, g: 30, b: 50, a: 255 })
+
+            himalaya_engine.draw_sky_gradient(width, height, 0.7)
+
+            raylib.begin_mode_3d(himalaya_engine.camera_view(cam))
+            if show_wireframe { raylib.rl_enable_wire_mode() }
+            himalaya_engine.draw_render_terrain(render_terrain)
+            if show_wireframe { raylib.rl_disable_wire_mode() }
+            raylib.end_mode_3d()
+
+            let bg = raylib.Color { r: 0, g: 0, b: 0, a: 180 }
+            let gold = raylib.Color { r: 255, g: 200, b: 50, a: 255 }
+            let white = raylib.RAYWHITE
+            let grey = raylib.Color { r: 160, g: 160, b: 160, a: 255 }
+            raylib.draw_rectangle(10, 10, 420, 100, bg)
+            raylib.draw_text("HIMALAYA ENGINE — Synthetic Demo", 20, 18, 18, gold)
+
+            let fps = himalaya_engine.get_fps()
+            let exag_pct = (vert_exag * 100.0).to_u64()
+            let mode_name = himalaya_engine.render_mode_name(render_mode)
+            raylib.draw_text("FPS: $fps | Mode: $mode_name | Exag: ${exag_pct}%", 20, 42, 14, white)
+            raylib.draw_text("SYNTHETIC DATA — Not real geography", 20, 60, 14,
+                raylib.Color { r: 255, g: 100, b: 100, a: 255 })
+
+            if pick_active {
+                let coord = himalaya_engine.format_coord(pick_lat, pick_lon, 4)
+                let elev_i = pick_elev.to_i64()
+                raylib.draw_text("Pick: $coord  Elev: ${elev_i}m", 20, 78, 14, white)
+            } else {
+                raylib.draw_text("Click terrain to query elevation", 20, 78, 14, grey)
+            }
+
+            raylib.draw_rectangle(10, height - 30, 500, 25, bg)
+            raylib.draw_text("WASD Move | E Exag | V Mode | F3 Wire | F8 Shot | Click Pick | Esc Exit",
+                20, height - 25, 12, grey)
+
+            raylib.end_drawing()
+
+            frame += 1
+            if screenshot_mode && frame == 60 {
+                himalaya_engine.take_screenshot("captures/synthetic_auto.png")
+            }
+            if screenshot_mode && frame >= 65 { break }
+        }
+
+        himalaya_engine.cleanup_render_terrain(move render_terrain)
+        himalaya_engine.cleanup_terrain_shader(move terrain_shader)
+    }
+}

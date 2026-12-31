@@ -1,0 +1,46 @@
+{
+  "id": "annapurna-terrain-30m",
+  "name": "Annapurna Region Elevation (~30m)",
+  "distributor": "Mapzen / Tilezen via AWS S3",
+  "source_url": "https://s3.amazonaws.com/elevation-tiles-prod/skadi/",
+  "upstream_datasets": "Multiple: NASA SRTM, ASTER GDEM, NED, ETOPO1 (per-pixel provenance unknown)",
+  "product": "Mapzen Terrain Tiles (1 arcsecond, HGT format)",
+  "product_version": "Mapzen joerd (exact version unknown)",
+  "acquisition_epoch": "Mixed (SRTM: Feb 2000, others vary; composite date unknown)",
+  "download_date": "unknown (run scripts/download_terrain.sh to record)",
+  "bounds": {
+    "south": 28.2,
+    "north": 28.7,
+    "west": 83.6,
+    "east": 84.1
+  },
+  "original_grid": "3601x3601 per tile",
+  "original_spacing_arcsec": 1,
+  "horizontal_crs": "EPSG:4326 (WGS 84)",
+  "vertical_datum": "EGM96 geoid (assumed from SRTM heritage; not verified for Mapzen composite)",
+  "measurement_units": "meters",
+  "void_value": -32768,
+  "resampling": "bilinear interpolation to 512x512",
+  "processing": [
+    "Mapzen gap-filling and mosaicking from multiple elevation sources",
+    "Read two 1-degree HGT tiles (N28E083, N28E084) from Mapzen S3 bucket",
+    "Crop to bounds",
+    "Bilinear resample to 512x512",
+    "Normalize to u16 little-endian [0-65535]",
+    "Separate validity mask for void pixels"
+  ],
+  "license": "Public domain (component datasets are public domain)",
+  "attribution": "Elevation data from Mapzen Terrain Tiles; upstream sources include NASA/USGS SRTM",
+  "known_limitations": [
+    "These are NOT raw NASA SRTM tiles; they are a Mapzen composite product",
+    "Per-pixel provenance (which upstream source contributed each sample) is unknown",
+    "SRTM measures surface elevation (DSM), not bare-earth (DTM)",
+    "Void fill quality varies; Mapzen applied its own gap-filling",
+    "Resampling from 3601 to 512 reduces ground resolution from ~30m to ~109m",
+    "Vertical accuracy nominally ±16m (90% LE) for SRTM regions, not verified for composite",
+    "EGM96 geoid heights assumed, not independently verified for Mapzen tiles",
+    "Acquisition dates vary across the composite; temporal consistency unknown"
+  ],
+  "validation_status": "UNVALIDATED",
+  "checksum": "unknown (run scripts/download_terrain.sh to record)"
+}
