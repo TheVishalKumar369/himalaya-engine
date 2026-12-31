@@ -95,15 +95,18 @@ pub fn source_terrain_config(t: SourceTerrain) -> TerrainConfig {
     t.config
 }
 
-pub fn load_source_terrain(path: str, config: TerrainConfig) -> SourceTerrain needs { raylib.Backend } {
-    let raw = raylib.load_file_data(path)
+pub fn load_source_terrain(path: str, config: TerrainConfig) -> SourceTerrain needs { std.sys.Fs } fails { TerrainError } {
+    let raw = try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { .. } => fail TerrainError { message: "Cannot read heightmap file: $path" }
+    }
     let hmap_size = config.heightmap_size
     let expected = hmap_size * hmap_size * 2
-    if raw.len() < expected {
-        raylib.trace_log(3, "ERROR: heightmap file size ${raw.len()} < expected $expected bytes")
+    let raw_len = raw.len()
+    if raw_len == 0 {
+        fail TerrainError { message: "Heightmap file is empty: $path" }
     }
-    if raw.len() != expected {
-        raylib.trace_log(2, "WARNING: heightmap file size ${raw.len()} != expected $expected bytes")
+    if raw_len != expected {
+        fail TerrainError { message: "Heightmap file size $raw_len != expected $expected bytes" }
     }
 
     let total = hmap_size * hmap_size
@@ -116,23 +119,22 @@ pub fn load_source_terrain(path: str, config: TerrainConfig) -> SourceTerrain ne
         let elev: f32 = u16_val.to_f32() / 65535.0 * range + config.elev_min
         heights[i] = elev
     }
-    raylib.unload_file_data(move raw)
     let valid: Vec<bool> = Vec.filled(total, true)
     SourceTerrain { heightmap: heights, validity: valid, config }
 }
 
 pub fn load_source_terrain_validated(
     path: str, mask_path: str, meta: DatasetMetadata, world_size: f32, grid_n: u64
-) -> SourceTerrain needs { raylib.Backend } fails { TerrainError } {
-    let raw = raylib.load_file_data(path)
+) -> SourceTerrain needs { std.sys.Fs } fails { TerrainError } {
+    let raw = try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { .. } => fail TerrainError { message: "Cannot read heightmap file: $path" }
+    }
     let raw_len = raw.len()
     let expected = metadata_expected_bytes(meta)
     if raw_len == 0 {
-        raylib.unload_file_data(move raw)
         fail TerrainError { message: "Heightmap file is empty" }
     }
     if raw_len != expected {
-        raylib.unload_file_data(move raw)
         fail TerrainError { message: "Heightmap file size $raw_len != expected $expected bytes" }
     }
 
@@ -146,11 +148,11 @@ pub fn load_source_terrain_validated(
     let has_mask = metadata_has_voids(meta)
     let mask_data: Vec<u8> = []
     if has_mask {
-        mask_data = raylib.load_file_data(mask_path)
+        mask_data = try { std.sys.Fs.read(mask_path)? } catch {
+            std.sys.IoError { .. } => fail TerrainError { message: "Cannot read mask file: $mask_path" }
+        }
         let mask_len = mask_data.len()
         if mask_len != total {
-            raylib.unload_file_data(move mask_data)
-            raylib.unload_file_data(move raw)
             fail TerrainError { message: "Mask file size $mask_len != expected $total bytes" }
         }
     }
@@ -169,10 +171,6 @@ pub fn load_source_terrain_validated(
         } else {
             heights[i] = 0.0
         }
-    }
-    raylib.unload_file_data(move raw)
-    if has_mask && mask_data.len() > 0 {
-        raylib.unload_file_data(move mask_data)
     }
     SourceTerrain { heightmap: heights, validity: valid, config }
 }

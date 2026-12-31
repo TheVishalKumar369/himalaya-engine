@@ -21,11 +21,12 @@ pub struct MetadataError {
     message: str
 }
 
-pub fn load_dataset_metadata(json_path: str) -> DatasetMetadata needs { raylib.Backend } fails { MetadataError } {
-    let text_opt = raylib.load_file_text(json_path)
-    let text = match text_opt {
-        .Some(t) => t
-        .None => fail MetadataError { message: "Cannot read metadata file: $json_path" }
+pub fn load_dataset_metadata(json_path: str) -> DatasetMetadata needs { std.sys.Fs } fails { MetadataError } {
+    let raw = try { std.sys.Fs.read(json_path)? } catch {
+        std.sys.IoError { .. } => fail MetadataError { message: "Cannot read metadata file: $json_path" }
+    }
+    let text = try { std.text.from_utf8(raw)? } catch {
+        std.Malformed { .. } => fail MetadataError { message: "Metadata file is not valid UTF-8: $json_path" }
     }
 
     let doc = try { std.json.Doc.parse(text)? } catch {

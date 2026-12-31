@@ -38,6 +38,11 @@ pub fn geo_bounds(south: f64, north: f64, west: f64, east: f64) -> GeoBounds {
     GeoBounds { south, north, west, east }
 }
 
+pub fn bounds_south(b: GeoBounds) -> f64 { b.south }
+pub fn bounds_north(b: GeoBounds) -> f64 { b.north }
+pub fn bounds_west(b: GeoBounds) -> f64 { b.west }
+pub fn bounds_east(b: GeoBounds) -> f64 { b.east }
+
 pub fn bounds_contains(b: GeoBounds, lat: f64, lon: f64) -> bool {
     lat >= b.south && lat <= b.north && lon >= b.west && lon <= b.east
 }
