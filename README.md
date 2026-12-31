@@ -8,9 +8,10 @@
 
 HIMALAYA Engine loads real-world elevation data and renders interactive 3D terrain with:
 
-- **Geographic elevation queries** — select a location, get its source elevation in meters
+- **Geographic elevation queries** — select a location, get source elevation at both native HGT resolution (~30m) and processed grid resolution
 - **Source/render separation** — rendering exaggeration never alters scientific measurements
-- **Coordinate display** — real-time latitude, longitude, and elevation
+- **Native HGT reader** — query original elevation tiles directly at 1-arcsecond resolution
+- **Coordinate display** — real-time latitude, longitude, and elevation with correct decimal formatting
 - **Multiple render modes** — standard, albedo, normals, snow mask, materials, lighting, atmosphere, elevation
 - **Cinematic rendering** — procedural materials, snow system, atmospheric perspective, ACES tonemapping
 - **Scientific data panel** — dataset source, CRS, vertical datum, resolution, validation status
@@ -51,6 +52,16 @@ cd raylib-blood && make fetch && make backend && cd ..
 # Run
 ./scripts/run.sh
 ```
+
+### Quick Demo (No Datasets)
+
+```bash
+# After building raylib backend (see above):
+blood build hello_terrain.main -o build/hello_terrain
+./build/hello_terrain
+```
+
+This renders procedural terrain generated from noise functions. No geographic datasets or downloads required.
 
 ### Controls
 
@@ -98,6 +109,7 @@ himalaya-engine/
     examples/
         nepal_viewer/       # Interactive Nepal terrain viewer
         hgt_query/          # Headless HGT elevation query tool
+        hello_terrain/      # Synthetic offline demo (no datasets needed)
     tools/geospatial/       # Python terrain processing pipeline
     datasets/               # Terrain data, manifests, and provenance
     scripts/                # Build, run, test, download scripts
@@ -188,6 +200,9 @@ Uncompressed one-degree HGT with 1201 or 3601 point samples per edge, north row 
 - [x] Native Blood HGT reader (engine/hgt.blood)
 - [x] Mouse-based terrain point selection with coordinate display
 - [x] Metric geographic scaling (separate NS/EW at correct latitude)
+- [x] Native HGT elevation service integrated into viewer (multi-tile support)
+- [x] Validity mask support for void/nodata pixel tracking
+- [x] Synthetic offline demonstration (no datasets needed)
 - [ ] Photographic texture materials (CC0 albedo maps)
 - [ ] LOD terrain streaming
 - [ ] Copernicus DEM GLO-30 support

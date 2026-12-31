@@ -2,7 +2,29 @@
 
 All notable changes to HIMALAYA Engine are documented here.
 
-## [Unreleased] - Correction Audit
+## [Unreleased] - Second Correction Pass
+
+### Fixed
+- Coordinate formatting: replaced integer truncation with fmt_f64_fixed_ties_even (preserves leading zeros: 84.00500)
+- Terrain picking: replaced fixed 1.0-unit ray march with adaptive coarse march + 16-step binary refinement
+- Input validation: load_source_terrain_validated now fails on truncated/empty heightmaps and mismatched masks instead of logging and continuing
+- Terrain loader now reads .mask validity file (dimensions validated, void vs zero-elevation distinguished)
+
+### Added
+- ElevationService multi-tile container for native HGT queries across adjacent tiles
+- nepal_viewer loads N28E083 + N28E084 HGT tiles and displays native-resolution elevation alongside processed values
+- Synthetic offline demonstration (examples/hello_terrain/): procedural terrain with no external datasets required
+- Geographic coordinate formatting functions: format_lat, format_lon, format_coord, format_elevation
+- TerrainMode enum (Scientific / Visualization) for future mode switching
+- SourceElevation struct with explicit validity for checked terrain queries
+- Source elevation invariance test (exaggeration independence verified at 0.8x/1.0x/1.5x/2.0x)
+- Dataset metadata JSON committed for Annapurna region
+
+### Changed
+- Terrain pick HUD now shows native HGT elevation, processed elevation, and rendered elevation separately
+- CI workflow: fixed Blood installer flag (--version instead of --toolchain), added workflow_dispatch
+
+## [Unreleased] - First Correction Audit
 
 ### Fixed
 - Bilinear interpolation in process_terrain.py: void values now propagate correctly (positive-weight missing values fail the query instead of being averaged with valid neighbors)

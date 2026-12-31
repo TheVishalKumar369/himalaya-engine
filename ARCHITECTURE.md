@@ -18,6 +18,10 @@ nepal_viewer
             ├── hgt.blood         (std.sys.Fs — no raylib)
             └── metadata.blood    (raylib, std.json, geospatial)
 
+hello_terrain (synthetic offline demo)
+    └── himalaya_engine
+            ├── core, camera, terrain, rendering, math, geospatial
+
 hgt_query (headless)
     └── himalaya_engine
             └── hgt.blood         (std.sys.Fs only)

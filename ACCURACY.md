@@ -27,7 +27,7 @@ No independent field validation has been performed. All elevation values display
 
 ### Display
 - Geographic coordinates use a cos(lat) equirectangular projection with separate NS/EW scaling
-- Latitude/longitude display is truncated to 4 decimal places (~11m precision)
+- Latitude/longitude display uses fixed-point formatting to 5 decimal places (~1.1m nominal)
 - The HUD reports "Source elev" and "Render elev" separately
 
 ## What Would Be Needed for Validation
