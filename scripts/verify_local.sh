@@ -1,6 +1,6 @@
 #!/bin/bash
 # Local equivalent of GitHub Actions CI — run this when hosted CI is blocked.
-# Covers all three CI jobs: python-tests, blood-check, parity-tests.
+# Covers: all Python test suites, Blood type check, example builds, HGT parity.
 set -e
 export PATH="$HOME/.blood/bin:$PATH"
 export BLOOD_TOOLCHAIN=0.0.23
@@ -30,10 +30,22 @@ echo "=========================================="
 echo " HIMALAYA Engine — Local CI Verification"
 echo "=========================================="
 
+# --- Ensure pyproj venv exists for scientific evidence tests ---
+VENV=/tmp/himalaya-venv
+if ! "$VENV/bin/python" -c "import pyproj" 2>/dev/null; then
+    echo ""
+    echo "--- Setting up pyproj venv at $VENV ---"
+    python3 -m venv "$VENV"
+    "$VENV/bin/pip" install --quiet pyproj
+fi
+SCIPY="$VENV/bin/python"
+
 echo ""
-echo "=== Job 1: Python tests ==="
-run_check "Python reference tests" python3 -m unittest test_reference -v
-run_check "Python process_terrain regression tests" python3 -m unittest test_process_terrain -v
+echo "=== Job 1: Python tests (automatic discovery) ==="
+run_check "test_reference" python3 -m unittest test_reference -v
+run_check "test_process_terrain" python3 -m unittest test_process_terrain -v
+run_check "test_validation" python3 -m unittest test_validation -v
+run_check "test_scientific_evidence" "$SCIPY" -m unittest test_scientific_evidence -v
 
 echo ""
 echo "=== Job 2: Blood type check and build ==="

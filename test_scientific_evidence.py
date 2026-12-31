@@ -5,17 +5,31 @@ Validates the engine's ellipsoidal equirectangular projection against
 the PROJ WGS84 geodesic library. Uses the actual dataset metadata
 bounds, not hardcoded synthetic values.
 
-Runs in a venv: source /tmp/himalaya-venv/bin/activate
+Requires pyproj >= 3.0. Install via: pip install pyproj
 """
 
+import glob
 import json
 import math
 import struct
 import sys
 import unittest
 
-sys.path.insert(0, "/tmp/himalaya-venv/lib/python3.14/site-packages")
-import pyproj
+try:
+    import pyproj
+except ImportError:
+    for p in sorted(glob.glob("/tmp/himalaya-venv/lib/python*/site-packages")):
+        sys.path.insert(0, p)
+    try:
+        import pyproj
+    except ImportError:
+        pyproj = None
+
+if pyproj is None:
+    raise unittest.SkipTest(
+        "pyproj not installed — run: python3 -m venv /tmp/himalaya-venv && "
+        "/tmp/himalaya-venv/bin/pip install pyproj"
+    )
 
 # --- WGS84 ellipsoid (must match engine/geospatial.blood) ---
 WGS84_A = 6378137.0

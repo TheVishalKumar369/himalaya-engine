@@ -12,19 +12,23 @@ permissions:
 
 jobs:
   python-tests:
-    name: Python reference and regression tests
+    name: Python reference, regression and validation tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install Python dependencies
+        run: pip install pyproj
       - name: Run reference tests
         run: python3 -m unittest test_reference -v
       - name: Run process_terrain regression tests
         run: python3 -m unittest test_process_terrain -v
       - name: Run validation tests
         run: python3 -m unittest test_validation -v
+      - name: Run scientific evidence tests
+        run: python3 -m unittest test_scientific_evidence -v
 
   blood-check:
     name: Blood type check and build
