@@ -1,6 +1,6 @@
 # Technical Design: Coordinate System Architecture
 
-## Status: Phase A IMPLEMENTED — Phases B–D proposed
+## Status: Phases A–B IMPLEMENTED — Phases C–D proposed
 
 ## Problem Statement
 
@@ -193,7 +193,44 @@ pub fn m_per_deg_lon(lat_deg: f64) -> f64
 
 Python reimplementations validated against PROJ WGS84 geodesic — see `test_scientific_evidence.py` (22 tests). Direct compiled Blood parity testing planned for v0.2.0.
 
-### Phase B: Per-Tile Coordinate System (future, for streaming)
+### Phase B: Geodetic ↔ ECEF Coordinate Types — DONE
+
+**What**: Native Blood coordinate types and WGS84 geodetic↔ECEF conversions.
+**Where**: `engine/coordinates.blood`, `examples/coord_query/`.
+**Result**: Forward conversion matches PROJ exactly (0.000m error across 172 points).
+Inverse uses Bowring's iterative method (max 0.049mm vs PROJ). Round-trip at ~3nm.
+
+Types added in `engine/coordinates.blood`:
+
+```
+GeodeticCoord { lat_deg: f64, lon_deg: f64, height_m: f64 }  -- WGS84 ellipsoidal
+ECEFCoord { x: f64, y: f64, z: f64 }                         -- Earth-Centered Earth-Fixed
+CoordValidation                                                -- Validation result enum
+CoordError { message: str }                                    -- Error type
+```
+
+Functions added:
+
+```
+pub fn geodetic_to_ecef(GeodeticCoord) -> ECEFCoord
+pub fn ecef_to_geodetic(ECEFCoord) -> GeodeticCoord
+pub fn geodetic_to_ecef_checked(lat, lon, h) -> ECEFCoord fails { CoordError }
+pub fn ecef_to_geodetic_checked(x, y, z) -> GeodeticCoord fails { CoordError }
+pub fn validate_geodetic(lat, lon, h) -> CoordValidation
+pub fn validate_ecef(x, y, z) -> CoordValidation
+```
+
+Conventions:
+- Latitude: geodetic, degrees, positive north, [-90, +90]
+- Longitude: degrees, positive east, [-180, +180]
+- Height: ellipsoidal (above WGS84 ellipsoid), meters
+- ECEF: right-handed, meters. X→prime meridian, Y→90°E, Z→north pole
+- **Height is NOT orthometric**. SRTM elevations must not be assigned to height_m.
+
+Validated against pyproj (EPSG:4979 ↔ EPSG:4978) across 176 deterministic test points
+including Nepal grid, landmarks, poles, equator, antimeridian, GEO orbit altitude.
+
+### Phase B.1: Per-Tile Coordinate System (future, for streaming)
 
 When implementing Nepal-wide terrain streaming, each tile computes its own
 scale factors at its midpoint latitude. Tiles are stitched by shared vertex

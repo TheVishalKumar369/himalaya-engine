@@ -6,6 +6,50 @@ No independent field validation has been performed. All elevation values
 displayed by the engine are derived from Mapzen Terrain Tiles and have not
 been compared against ground-truth survey points.
 
+## Geodetic ↔ ECEF Conversion Accuracy
+
+Compiled Blood coordinate conversions validated against pyproj (PROJ library)
+using EPSG:4979 (geodetic 3D) and EPSG:4978 (ECEF). 176 test points.
+See `test_coordinate_conversions.py`.
+
+### Forward (geodetic → ECEF)
+
+| Metric | Max | Mean | RMS |
+|--------|-----|------|-----|
+| 3D position error | 0.000000 m | 0.000000 m | 0.000000 m |
+
+The forward conversion produces **exact agreement** with PROJ at f64 precision.
+Both implementations use the same closed-form formula.
+
+### Inverse (ECEF → geodetic) vs PROJ
+
+| Metric | Max | Mean | RMS |
+|--------|-----|------|-----|
+| Latitude | 4.37×10⁻¹⁰° (0.049 mm) | 3.65×10⁻¹²° | 3.33×10⁻¹¹° |
+| Longitude | 2.84×10⁻¹⁴° (~0 mm) | 2.15×10⁻¹⁶° | 2.28×10⁻¹⁵° |
+| Height | 0.026 mm | 0.000 mm | 0.002 mm |
+
+Blood uses Bowring's iterative method; PROJ uses a different algorithm.
+The 0.049mm maximum latitude difference occurs at GEO orbit altitude
+(35,786 km), where the two algorithms diverge most. At Earth-surface
+altitudes, the difference is well below 0.001mm.
+
+### Round-trip (geodetic → ECEF → geodetic)
+
+| Metric | Max | Mean | RMS |
+|--------|-----|------|-----|
+| Latitude | 2.49×10⁻¹⁴° (2.8 nm) | 6.90×10⁻¹⁵° | 9.86×10⁻¹⁵° |
+| Longitude | 2.84×10⁻¹⁴° (3.2 nm) | 4.31×10⁻¹⁶° | 2.82×10⁻¹⁵° |
+| Height | 0.000 mm | 0.000 mm | 0.000 mm |
+
+### Important distinction: conversion precision vs real-world accuracy
+
+These numbers measure **numerical conversion precision** — how accurately
+the Blood code reproduces the mathematical transformation between coordinate
+systems. They say nothing about how accurately the engine's coordinates match
+physical reality. Real-world accuracy depends on upstream data quality
+(±16m SRTM), vertical datum assumptions, and measurement equipment.
+
 ## Coordinate Projection
 
 The engine uses an **ellipsoidal equirectangular** projection:

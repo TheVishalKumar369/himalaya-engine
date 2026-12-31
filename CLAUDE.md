@@ -21,6 +21,7 @@ blood build nepal_viewer.main -o build/nepal_viewer
 blood build hgt_query.main -o build/hgt_query
 blood build hello_terrain.main -o build/hello_terrain
 blood build terrain_info.main -o build/terrain_info
+blood build coord_query.main -o build/coord_query
 
 # Run synthetic demo (no datasets needed)
 ./build/hello_terrain
@@ -49,6 +50,7 @@ himalaya-engine/
         core.blood          # Window lifecycle, config
         math.blood          # Noise, interpolation
         camera.blood        # FPS fly camera
+        coordinates.blood   # GeodeticCoord, ECEFCoord, WGS84 conversions
         geospatial.blood    # WGS84 coordinates, bounds, formatting, dataset info
         terrain.blood       # Source/render terrain, heightmap, chunks, picking
         rendering.blood     # Shader management, sky, render modes
@@ -60,6 +62,7 @@ himalaya-engine/
         hgt_query/          # Headless elevation query tool
         hello_terrain/      # Synthetic offline demo (no datasets)
         terrain_info/       # Headless terrain inspector (no window)
+        coord_query/        # Headless coordinate conversion tool
     tools/geospatial/       # Python processing scripts
     datasets/               # Terrain data and manifests
 ```

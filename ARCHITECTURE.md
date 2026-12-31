@@ -13,6 +13,7 @@ nepal_viewer (graphical)
             ├── math.blood        (std)
             ├── camera.blood      (raylib)
             ├── geospatial.blood  (std)
+            ├── coordinates.blood (std — pure f64 math, no I/O)
             ├── terrain.blood     load: std.sys.Fs | render: raylib
             ├── rendering.blood   (raylib, math)
             ├── hgt.blood         (std.sys.Fs — no raylib)
@@ -27,6 +28,10 @@ terrain_info (headless)
             ├── metadata.blood    (std.sys.Fs)
             ├── terrain.blood     load functions (std.sys.Fs)
             └── geospatial.blood  (std)
+
+coord_query (headless)
+    └── himalaya_engine
+            └── coordinates.blood (pure math — no I/O, no raylib)
 
 hgt_query (headless)
     └── himalaya_engine
@@ -108,11 +113,27 @@ The heightmap is divided into a grid of chunks (default 4x4 = 16 chunks):
 
 ## Coordinate Systems
 
-| System | Usage |
-|---|---|
-| Geographic (lat/lon, WGS 84) | Source data, user display, queries |
-| World (x, y, z in engine units) | Rendering, camera, picking |
-| Heightmap pixel (row, col) | Internal terrain sampling |
+| System | Type | Usage |
+|---|---|---|
+| Geodetic (lat/lon/h, WGS84) | `GeodeticCoord` (f64) | Scientific coordinates, conversions |
+| ECEF (x/y/z, meters) | `ECEFCoord` (f64) | Datum transformations, intermediate |
+| Geographic (lat/lon, WGS84) | `GeoCoord` / `GeoBounds` (f64) | Source data, user display, queries |
+| World (x, y, z in engine units) | f32 | Rendering, camera, picking |
+| Heightmap pixel (row, col) | u64 | Internal terrain sampling |
+
+### Geodetic ↔ ECEF (coordinates.blood)
+
+- `GeodeticCoord`: lat_deg [-90,+90], lon_deg [-180,+180], height_m (ellipsoidal)
+- `ECEFCoord`: x/y/z in meters, right-handed (X→prime meridian, Z→north pole)
+- Forward: `geodetic_to_ecef()` — closed-form, exact match with PROJ
+- Inverse: `ecef_to_geodetic()` — Bowring's iterative method (1976/1985)
+  - Convergence: 1e-12 rad (~6μm), max 10 iterations
+  - Polar special case: handles x=0, y=0 without division by zero
+- Validation: `validate_geodetic()` / `validate_ecef()` reject NaN/Inf/out-of-range
+- Checked variants: `geodetic_to_ecef_checked()` / `ecef_to_geodetic_checked()` fail with `CoordError`
+- Height is explicitly ellipsoidal. SRTM heights are orthometric (EGM96). No silent conversion.
+
+### Equirectangular projection (geospatial.blood → terrain.blood)
 
 Conversion functions: `geo_to_world_x/z`, `world_to_lat/lon`, `elev_to_world_y`, `world_y_to_elev`.
 
@@ -137,9 +158,21 @@ Conversion functions: `geo_to_world_x/z`, `world_to_lat/lon`, `elev_to_world_y`,
 
 ## Precision Analysis
 
-Python reimplementations of the Blood formulas compared against PROJ WGS84
-geodesic (see `test_scientific_evidence.py`). Direct compiled Blood parity
-testing is planned for v0.2.0.
+### Coordinate Conversions (Phase 2.2 — compiled Blood vs PROJ)
+
+Measured by running the actual compiled `coord_query` binary and comparing
+output against pyproj (EPSG:4979 ↔ EPSG:4978). 176 test points across
+Nepal and global edge cases. See `test_coordinate_conversions.py`.
+
+| Conversion | Max error | Mean error | Notes |
+|---|---|---|---|
+| Geodetic→ECEF (forward) | **0.000000 m** | 0.000000 m | Exact match with PROJ |
+| ECEF→Geodetic latitude (inverse vs PROJ) | 0.049 mm | 0.0004 mm | Bowring vs PROJ algorithm difference |
+| ECEF→Geodetic height (inverse vs PROJ) | 0.026 mm | 0.000 mm | |
+| Round-trip latitude | 2.8 nm | 0.8 nm | Forward + inverse accumulation |
+| Round-trip height | 0.000 mm | 0.000 mm | Below f64 measurement resolution |
+
+### Equirectangular Projection (Phase A — Python reimplementations vs PROJ)
 
 - Geographic coordinates: f64 throughout (~2.5×10⁻¹¹ m precision)
 - World coordinates: f32 (0.0007m max error, measured)

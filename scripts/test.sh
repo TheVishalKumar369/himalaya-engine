@@ -62,6 +62,7 @@ run_check "Build nepal_viewer" blood build nepal_viewer.main -o build/nepal_view
 run_check "Build hgt_query" blood build hgt_query.main -o build/hgt_query
 run_check "Build hello_terrain" blood build hello_terrain.main -o build/hello_terrain
 run_check "Build terrain_info" blood build terrain_info.main -o build/terrain_info
+run_check "Build coord_query" blood build coord_query.main -o build/coord_query
 
 echo ""
 echo "=== Stage 4: Headless terrain tests ==="
@@ -75,6 +76,10 @@ python3 parity.py synthetic-test
 ./build/hgt_query synthetic-test synthetic-test/queries.json
 run_check "Parity check (16 readings)" python3 parity.py synthetic-test --check readings.json
 rm -f readings.json
+
+echo ""
+echo "=== Stage 6: Coordinate conversion verification ==="
+run_check "Coordinate conversions (18 tests, 176 points)" "$PYPROJ_PYTHON" -m unittest test_coordinate_conversions -v
 
 echo ""
 echo "=========================================="

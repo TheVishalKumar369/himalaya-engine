@@ -17,12 +17,13 @@ No independent field validation has been performed for any elevation data used b
 2. **Void handling**: Missing values (-32768) propagate correctly through interpolation. Zero-weight void corners are correctly ignored.
 3. **Source/render separation**: Changing vertical exaggeration does not affect `source_elevation_m()` return values.
 4. **Coordinate round-trips**: `geo_to_world_x(world_to_lon(x)) ≈ x` within floating-point tolerance (measured: 0.0m error at all test points).
-5. **Ellipsoidal scale factors**: Python reimplementations of the Blood formulas compared against PROJ WGS84 geodesic (see `test_scientific_evidence.py`). The Python and Blood code use identical mathematical expressions and constants, but the compiled Blood output has not been directly compared against PROJ. Direct Blood-to-PROJ coordinate parity testing is planned for v0.2.0.
+5. **Ellipsoidal scale factors**: Python reimplementations of the Blood formulas compared against PROJ WGS84 geodesic (see `test_scientific_evidence.py`). The Python and Blood code use identical mathematical expressions and constants.
    - WGS84 meridional radius M(φ) matches PROJ to <0.5m over 0.1° segments
    - m_per_deg_lon matches PROJ to <0.5m over full parallel arcs
    - See detailed error table below
 6. **f32 precision quantified**: World coordinate f32 truncation introduces max 0.0007m positional error (measured at test points).
 7. **Interpolation error bounded**: Bilinear interpolation residual is <10⁻¹² m for linear surfaces (numerical noise only), and bounded by h²/4 × |f″| for nonlinear surfaces (~0.002m for quadratic test surface).
+8. **Geodetic ↔ ECEF conversions (compiled Blood)**: The actual compiled Blood binary (`coord_query`) was compared against pyproj EPSG:4979↔4978. 176 deterministic test points across Nepal and global edge cases. Forward conversion produces exact agreement with PROJ (0.000m error). Inverse maximum difference: 0.049mm latitude (Bowring vs PROJ algorithm difference at GEO orbit altitude). Round-trip: ~3nm. See `test_coordinate_conversions.py`.
 
 ## Measured Errors After Ellipsoidal Fix
 
