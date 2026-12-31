@@ -2,9 +2,9 @@
 
 **An open-source 3D geospatial engine built in Blood, starting with the geography of Nepal.**
 
-[![Watch Written in Blood, a red river beneath an eclipse in the HIMALAYA Engine trailer](docs/media/eclipse.jpg)](https://github.com/TheVishalKumar369/himalaya-engine/raw/refs/heads/main/docs/media/written-in-blood.mp4)
+https://github.com/user-attachments/assets/fb36e5e2-8c9f-401e-aca9-0554d4bcb22a
 
-**[Watch Written in Blood](https://github.com/TheVishalKumar369/himalaya-engine/raw/refs/heads/main/docs/media/written-in-blood.mp4)** · 42 seconds · English narration · [MP4 file](docs/media/written-in-blood.mp4)
+**Written in Blood** · 42 seconds · English narration · [Download MP4](https://github.com/TheVishalKumar369/himalaya-engine/raw/refs/heads/main/docs/media/written-in-blood.mp4)
 
 *A country, written in numbers. A world, written in Blood.*
 
