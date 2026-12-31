@@ -12,6 +12,7 @@ __pycache__/
 
 # Test fixtures
 synthetic-test/
+synthetic-terrain/
 readings.json
 
 # Raw terrain data (download via scripts/download_terrain.sh)

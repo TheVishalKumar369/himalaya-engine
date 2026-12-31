@@ -61,9 +61,14 @@ mkdir -p build
 run_check "Build nepal_viewer" blood build nepal_viewer.main -o build/nepal_viewer
 run_check "Build hgt_query" blood build hgt_query.main -o build/hgt_query
 run_check "Build hello_terrain" blood build hello_terrain.main -o build/hello_terrain
+run_check "Build terrain_info" blood build terrain_info.main -o build/terrain_info
 
 echo ""
-echo "=== Stage 4: Blood/Python HGT parity ==="
+echo "=== Stage 4: Headless terrain tests ==="
+run_check "Headless terrain tests (22 tests)" python3 -m unittest test_headless_terrain -v
+
+echo ""
+echo "=== Stage 5: Blood/Python HGT parity ==="
 rm -rf synthetic-test
 rm -f readings.json
 python3 parity.py synthetic-test
