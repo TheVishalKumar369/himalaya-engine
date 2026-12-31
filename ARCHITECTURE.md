@@ -69,11 +69,12 @@ This equirectangular approximation is adequate for the pilot region (~0.5°) but
 
 The heightmap is divided into a grid of chunks (default 4x4 = 16 chunks):
 
-- Each chunk: 129x129 vertices = 32,768 triangles
-- Total: 524,288 triangles
+- Each chunk: up to (chunk_pix+1)² vertices, capped at the heightmap boundary
+- Interior chunks share one edge vertex row/column with the next chunk
+- Boundary chunks have fewer vertices — no artificial flat strip
+- Triangles with any void vertex are omitted (holes in the mesh)
 - Index format: u16 (max 65,535 vertices per chunk)
 - All chunks share the same shader
-- Chunk meshes use `stride = chunk_pix + 1` to include the boundary vertex
 
 ## Coordinate Systems
 
@@ -90,7 +91,7 @@ Conversion functions: `geo_to_world_x/z`, `world_to_lat/lon`, `elev_to_world_y`,
 - **HGT tiles**: Pixel-is-point. Edge-registered. First/last samples sit on degree boundaries.
 - **Processed heightmaps**: Pixel-is-area. Sample centers at half-pixel offsets from grid edges.
 - **Half-cell correction**: Mesh vertices are placed at pixel centers, not grid boundaries. Query functions apply the same `-0.5` pixel offset. For a 512-pixel grid, the correction shifts vertex positions by ~54m.
-- **Edge behavior**: The mesh has `hmap_size + 1` unique vertices per edge but only `hmap_size` pixel values. The outermost vertices clamp to the nearest pixel, creating a narrow flat strip (~1 pixel wide) at terrain edges.
+- **Edge behavior**: Vertex counts are capped at the heightmap boundary — no pixels are extrapolated beyond the data extent.
 
 ## Void Handling
 
@@ -100,16 +101,24 @@ Conversion functions: `geo_to_world_x/z`, `world_to_lat/lon`, `elev_to_world_y`,
 - Processed heightmap: separate `.mask` file tracks per-pixel validity
 - `source_elevation_m()` returns bilinear-interpolated elevation (no validity check)
 - `source_elevation_bilinear()` returns `SourceElevation` with explicit validity flag
-- Mesh generation uses raw heightmap values (void pixels render as 0.0m elevation pits)
-- Terrain picking reports validity at the intersection point
+- Mesh generation omits triangles with any void vertex (visible holes)
+- Void vertex heights set to 0.0 (below terrain base) as a visual cue
+- Terrain picking uses exact ray-triangle intersection and reports validity
 
 ## Precision Analysis
 
-- Geographic coordinates: f64 throughout (sub-millimeter precision)
-- World coordinates: f32 (~0.05m precision at world_size=800)
-- Equirectangular projection error: ~3m over the 0.5° pilot region
+Measured against PROJ WGS84 geodesic (see `test_scientific_evidence.py`):
+
+- Geographic coordinates: f64 throughout (~2.5×10⁻¹¹ m precision)
+- World coordinates: f32 (0.0002m max error, measured)
+- Equirectangular projection error: **248m max** over the 0.5° pilot region
+  - NS full-tile: 248m
+  - EW at boundary latitude: 151m
+  - Mean absolute: 77m, RMSE: 116m
+  - Max relative: 0.45%
 - cos(lat) correction computed at the region midpoint latitude
-- The f32 world coordinate quantization is well below the projection approximation error
+- u16 quantization: ±0.056m (negligible)
+- Dominant error source: upstream data uncertainty (±16m SRTM LE90)
 
 ## Shader Architecture
 

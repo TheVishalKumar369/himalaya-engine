@@ -5,7 +5,7 @@
 Branch: `feature/engine-foundation`
 Latest commit: See `git log --oneline -5`
 Engine version: v0.1.0-alpha
-Status: Third correction pass complete. All scientific correctness fixes applied.
+Status: Pre-alpha stabilization complete. Scientific evidence measured and documented.
 
 ## Build
 
@@ -24,6 +24,10 @@ cd raylib-blood && make fetch && make backend && cd ..
 # Run tests
 ./scripts/test.sh
 
+# Scientific evidence tests (requires pyproj in venv)
+source /tmp/himalaya-venv/bin/activate
+python3 -m unittest test_scientific_evidence -v
+
 # Quick demo (no datasets needed)
 ./build/hello_terrain
 
@@ -31,23 +35,35 @@ cd raylib-blood && make fetch && make backend && cd ..
 ./build/nepal_viewer
 ```
 
-## Third Correction Pass (This Session)
+## Pre-Alpha Stabilization (This Session)
 
-### Scientific Fixes
-1. **Validity mask propagation**: `source_elevation_bilinear()` propagates void/NoData through interpolation weights — invalid samples cannot silently become zero-meter measurements
-2. **Grid registration**: Half-cell offset correction for pixel-is-area registration — mesh vertices placed at pixel centers (~54m shift for 512-grid)
-3. **Bilinear interpolation**: `source_elevation_m()` and `source_elevation_bilinear()` use bilinear interpolation matching the mesh geometry (was nearest-neighbor with integer truncation)
-4. **Terrain picking validity**: `pick_terrain()` reports validity at intersection point via `TerrainHit.valid`
-5. **HUD void display**: nepal_viewer shows "NoData" for camera/pick elevations over void terrain
+### Phase 1: Open-Source Licensing
+1. **Apache 2.0 LICENSE** added to repo root
+2. **Blood license verified**: MIT (confirmed from toolchain LICENSE file)
+3. **THIRD_PARTY_NOTICES.md** rewritten: complete dependency audit (Blood MIT, raylib zlib, GLFW zlib, miniaudio MIT/Unlicense, stb MIT/Unlicense, dr_libs MIT/Unlicense, cgltf MIT, par_shapes MIT, GLAD MIT)
+4. **Dataset licensing separated** from engine code licensing
+5. **ASTER GDEM attribution** documented (NASA/METI acknowledgment required)
+6. **No secrets or restricted datasets** found in committed files
 
-### Test Expansion
-6. **41 new validation tests**: multi-tile boundaries, negative elevations, valid zero elevation, NoData propagation, missing tiles, malformed datasets, coordinate round trips, grid registration, exaggeration invariance, end-to-end processing
-7. **Total test count**: 62 Python tests + 16 Blood parity readings
+### Phase 2: Geometry Corrections
+7. **Mesh boundary strip removed**: Vertex counts capped at heightmap boundary — no flat strip from extrapolated data
+8. **Void geometry fixed**: Triangles with any void vertex omitted from mesh (holes instead of artificial zero-elevation)
+9. **Ray-triangle picking**: Exact Möller–Trumbore intersection via `raylib.get_ray_collision_triangle()` replaces ray-march approximation
+10. **Void vertex height**: Set to 0.0 (below terrain base) as a visual cue
 
-### CI and Tooling
-8. **CI updated**: hello_terrain build and validation tests added to workflow
-9. **Local verification**: `scripts/verify_local.sh` runs all CI checks locally
-10. **CI still blocked**: Account billing lock prevents GitHub Actions execution
+### Phase 3: Scientific Evidence
+11. **Projection error measured**: 248m max (was incorrectly claimed as "~3m")
+12. **f32 precision measured**: 0.0002m max (was incorrectly claimed as "~0.05m")
+13. **Interpolation error bounded**: 0.002m on quadratic surface, exact on linear
+14. **Complete error budget**: 6 error sources distinguished and quantified
+15. **12 scientific evidence tests** with pyproj validation
+16. **ACCURACY.md** rewritten with measured values
+17. **SCIENTIFIC_VALIDATION.md** updated with measured-vs-claimed table
+
+### Phase 4: Release Preparation
+18. **README.md**: License section updated, projection error documented, experimental status emphasized
+19. **CHANGELOG.md**: Pre-alpha stabilization entries added
+20. **ARCHITECTURE.md**: Updated with measured precision values and corrected chunk system docs
 
 ## Test Results (Local)
 
@@ -57,64 +73,34 @@ cd raylib-blood && make fetch && make backend && cd ..
 | Python reference tests | 9/9 PASS |
 | Process terrain regression | 12/12 PASS |
 | Validation tests | 41/41 PASS |
+| Scientific evidence tests | 12/12 PASS |
 | Blood HGT parity | 16/16 PASS |
 | nepal_viewer build | PASS |
 | hgt_query build | PASS |
 | hello_terrain build | PASS |
 
-## Visual Verification
+## Key Corrections
 
-| Check | Status |
-|-------|--------|
-| hello_terrain renders synthetic terrain | VERIFIED (screenshot) |
-| nepal_viewer renders Annapurna range | VERIFIED (screenshot) |
-| HUD shows source/render elevation separately | VERIFIED |
-| Geographic coordinates display correctly | VERIFIED (28.38000N, 83.80000E) |
-| Snow, fog, atmospheric effects | VERIFIED |
-| 60 FPS on Intel HD 630 | VERIFIED |
-| Fresh-clone build (all 3 examples) | VERIFIED |
-| Fresh-clone Python tests (62/62) | VERIFIED |
-
-## Key Files Changed (This Session)
-
-| File | Change |
-|------|--------|
-| engine/terrain.blood | Bilinear interpolation, half-cell offset, validity propagation, TerrainHit.valid |
-| examples/nepal_viewer/main.blood | Validity-aware HUD, source_elevation_bilinear() usage |
-| examples/hello_terrain/main.blood | Validity-aware pick elevation |
-| ARCHITECTURE.md | Precision analysis, half-cell correction documentation |
-| test_validation.py | 41 new comprehensive validation tests |
-| scripts/test.sh | Added validation tests and hello_terrain build |
-| scripts/verify_local.sh | New local CI equivalent |
-| .github/workflows/ci.yml | hello_terrain build, validation test step |
-| CHANGELOG.md | Third correction pass entries |
-
-## License Audit Findings
-
-- **No LICENSE file** in repo root — CITATION.cff claims Apache-2.0 but no license text present
-- **Mapzen "public domain" needs nuance**: ASTER GDEM has specific redistribution terms (NASA/METI acknowledgment required), distinct from SRTM's public domain status
-- **Blood language**: Listed as "Blood language license" in THIRD_PARTY_NOTICES, should say MIT
-- **raylib-blood bindings**: License not separately specified from raylib's zlib license
-- **Dependencies compatible**: Blood (MIT) + raylib (zlib) + raylib-blood (zlib) are all Apache 2.0 compatible
+| Metric | Previously Claimed | Measured | Method |
+|--------|-------------------|----------|--------|
+| Projection error | ~3m | **248m max** | PROJ WGS84 geodesic |
+| f32 precision | ~0.05m | **0.0002m** | f32 round-trip |
+| Interpolation residual | <0.1m | **0.002m** (synthetic) | Quadratic test surface |
 
 ## Remaining Before Merge
 
-- [ ] Add Apache 2.0 LICENSE file to repo root
-- [ ] Update THIRD_PARTY_NOTICES.md with correct Blood MIT license
-- [ ] Clarify ASTER GDEM redistribution terms in dataset documentation
 - [ ] GitHub Actions billing resolved and CI runs verified
 - [ ] PR review
 
-## Outstanding Issues (Not Addressed in This Pass)
+## Outstanding Issues (Not Addressed)
 
 - Renderer smoke test in CI (Xvfb + Mesa) not implemented
-- Terrain picking intersects bilinear surface, not actual triangle mesh (acceptable approximation)
-- Mesh edge strip (hmap_size+1 vertices for hmap_size pixels) creates ~1-pixel flat strip at terrain boundary
 - No Windows/macOS build support or CI
+- Projection error (248m) is acceptable for visualization but not for surveying; a proper map projection (UTM) would reduce this to <1m
 
 ## Do Not
 
-- Merge into main until CI passes and license file is added
+- Merge into main until CI passes
 - Resume private game development (game is frozen at v0.6.1)
 - Use cloud services
 - Copy private game assets

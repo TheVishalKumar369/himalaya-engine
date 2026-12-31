@@ -145,14 +145,16 @@ Run `./scripts/download_terrain.sh` to download and process the data.
 
 ## Scientific Limitations
 
+This engine is experimental and under scientific validation.
+
 - Elevation accuracy is **unvalidated** — SRTM nominally ±16m (90% LE), not independently verified for this composite
 - Elevation tiles are a Mapzen composite, not raw NASA SRTM; per-pixel provenance unknown
 - SRTM regions measure surface elevation (DSM), not bare earth (DTM)
 - The 512x512 processed grid reduces resolution from ~30m to ~109m
 - EGM96 geoid heights assumed, not ellipsoidal heights
 - No independent field validation has been performed
-- Geographic coordinate conversions use a simple cos(lat) equirectangular projection
-- NS and EW metric scales are computed separately at the region's midpoint latitude
+- Equirectangular projection introduces **248m max distance error** over the 0.5° pilot region (measured against PROJ WGS84 geodesic; see `test_scientific_evidence.py` and [ACCURACY.md](ACCURACY.md))
+- Not suitable for navigation, construction, or safety-critical applications
 
 ## Minimum Tested Hardware
 
@@ -216,5 +218,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-License pending — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependency attribution.
-Original engine code is intended for Apache License 2.0 pending dependency audit.
+Engine source code is licensed under the [Apache License 2.0](LICENSE).
+
+Geographic datasets are not included in this repository and carry their
+own terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
+[DATA_POLICY.md](DATA_POLICY.md) for details.

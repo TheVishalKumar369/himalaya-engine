@@ -2,6 +2,28 @@
 
 All notable changes to HIMALAYA Engine are documented here.
 
+## [Unreleased] - Pre-Alpha Stabilization
+
+### Fixed
+- Mesh boundary strip: vertex counts capped at heightmap boundary — no flat strip from extrapolated data
+- Void geometry: triangles with any void vertex are omitted from mesh (visible holes instead of artificial zero-elevation geometry)
+- Projection error claim: corrected from "~3m" to **248m max** (measured against PROJ WGS84 geodesic)
+- f32 precision claim: corrected from "~0.05m" to **0.0002m** (measured)
+
+### Added
+- Apache License 2.0 (LICENSE file)
+- Ray-triangle terrain picking (exact Möller–Trumbore via raylib, replaces ray-march approximation)
+- Scientific evidence tests (test_scientific_evidence.py): 12 tests with pyproj validation
+- Complete error budget with 6 distinguished error sources
+- THIRD_PARTY_NOTICES.md: complete dependency audit with verified licenses (Blood MIT, raylib zlib, GLFW zlib, etc.)
+
+### Changed
+- Terrain picking uses grid-cell ray march + exact ray-triangle intersection (was ray-march + binary-search approximation)
+- ACCURACY.md: rewritten with measured error values from PROJ geodesic comparison
+- SCIENTIFIC_VALIDATION.md: added measured-vs-claimed table, corrected projection error
+- ARCHITECTURE.md: updated chunk system docs, precision analysis with measured values
+- README.md: license section updated, projection error documented, experimental status emphasized
+
 ## [Unreleased] - Third Correction Pass
 
 ### Fixed
