@@ -122,3 +122,46 @@ pub fn hgt_query(t: HgtTile, lat: f64, lon: f64) -> ElevationResult fails { HgtE
 
     valid_result(total)
 }
+
+pub struct ElevationService {
+    tiles: Vec<HgtTile>
+}
+
+pub fn elevation_service_new() -> ElevationService {
+    ElevationService { tiles: [] }
+}
+
+pub fn elevation_service_add(mut svc: ElevationService, move tile: HgtTile) {
+    svc.tiles.push(move tile)
+}
+
+pub fn elevation_service_tile_count(svc: ElevationService) -> u64 {
+    svc.tiles.len()
+}
+
+pub fn elevation_service_query(svc: ElevationService, lat: f64, lon: f64) -> ElevationResult {
+    for i in 0..svc.tiles.len() {
+        if hgt_covers(svc.tiles[i], lat, lon) {
+            let result = try { hgt_query(svc.tiles[i], lat, lon)? } catch {
+                HgtError { .. } => { return void_result() }
+            }
+            return result
+        }
+    }
+    void_result()
+}
+
+pub fn elevation_service_has_coverage(svc: ElevationService, lat: f64, lon: f64) -> bool {
+    for i in 0..svc.tiles.len() {
+        if hgt_covers(svc.tiles[i], lat, lon) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn elevation_service_arcseconds(svc: ElevationService) -> u64 {
+    if svc.tiles.len() > 0 {
+        hgt_arcseconds(svc.tiles[0])
+    } else { 0 }
+}
