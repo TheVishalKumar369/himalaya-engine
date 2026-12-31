@@ -5,10 +5,26 @@ export BLOOD_TOOLCHAIN=0.0.23
 
 cd "$(dirname "$0")/.."
 
+# Build raylib backend if needed
+if [ ! -f raylib-blood/build/libraylib_backend.a ]; then
+    echo "Building raylib backend..."
+    cd raylib-blood
+    make fetch 2>/dev/null || true
+    make backend
+    cd ..
+fi
+
+mkdir -p build
+
 echo "Checking engine..."
 blood check
 
 echo "Building nepal_viewer..."
-blood build -p nepal_viewer -o build/nepal_viewer
+blood build nepal_viewer.main -o build/nepal_viewer
 
-echo "Done. Binary: build/nepal_viewer"
+echo "Building hgt_query..."
+blood build hgt_query.main -o build/hgt_query
+
+echo "Done."
+echo "  nepal_viewer: build/nepal_viewer ($(stat -c%s build/nepal_viewer) bytes)"
+echo "  hgt_query:    build/hgt_query ($(stat -c%s build/hgt_query) bytes)"

@@ -1,4 +1,4 @@
 Workspace {
-    members: ["raylib-blood", "raylib-blood/examples", "engine", "examples/nepal_viewer"]
+    members: ["raylib-blood", "raylib-blood/examples", "engine", "examples/nepal_viewer", "examples/hgt_query"]
     toolchain: "0.0.23"
 }

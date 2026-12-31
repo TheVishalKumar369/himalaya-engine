@@ -1,0 +1,124 @@
+namespace himalaya_engine
+
+pub const HGT_NODATA: i16 = -32768
+pub const HGT_3ARC_SAMPLES: u64 = 1201
+pub const HGT_1ARC_SAMPLES: u64 = 3601
+
+pub struct HgtTile {
+    data: Vec<u8>
+    samples_per_edge: u64
+    south: f64
+    west: f64
+}
+
+pub struct HgtError {
+    message: str
+}
+
+@derive(Copy)
+pub struct ElevationResult {
+    valid: bool
+    height_m: f64
+}
+
+pub fn elevation_valid(r: ElevationResult) -> bool { r.valid }
+pub fn elevation_height(r: ElevationResult) -> f64 { r.height_m }
+
+pub fn void_result() -> ElevationResult {
+    ElevationResult { valid: false, height_m: 0.0 }
+}
+
+pub fn valid_result(h: f64) -> ElevationResult {
+    ElevationResult { valid: true, height_m: h }
+}
+
+pub fn load_hgt_tile(path: str, south: f64, west: f64) -> HgtTile needs { std.sys.Fs } fails { HgtError } {
+    let data = try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { .. } => fail HgtError { message: "Cannot read HGT file: $path" }
+    }
+    let byte_count = data.len()
+    let sample_count = byte_count / 2
+    let n_1201: u64 = HGT_3ARC_SAMPLES
+    let n_3601: u64 = HGT_1ARC_SAMPLES
+    let expected_3arc = n_1201 * n_1201 * 2
+    let expected_1arc = n_3601 * n_3601 * 2
+    if byte_count != expected_3arc && byte_count != expected_1arc {
+        fail HgtError { message: "Invalid HGT file size: $byte_count bytes (expected $expected_3arc or $expected_1arc)" }
+    }
+    let samples_per_edge = if byte_count == expected_3arc { n_1201 } else { n_3601 }
+    if south < -90.0 || south >= 90.0 || west < -180.0 || west >= 180.0 {
+        fail HgtError { message: "Invalid tile corner: south=$south, west=$west" }
+    }
+    HgtTile { data, samples_per_edge, south, west }
+}
+
+pub fn hgt_samples_per_edge(t: HgtTile) -> u64 { t.samples_per_edge }
+pub fn hgt_arcseconds(t: HgtTile) -> u64 {
+    if t.samples_per_edge == HGT_1ARC_SAMPLES { 1 } else { 3 }
+}
+
+pub fn hgt_sample_raw(t: HgtTile, row: u64, col: u64) -> i16 {
+    let n = t.samples_per_edge
+    let offset = (row * n + col) * 2
+    let hi: i16 = t.data[offset].to_i16()
+    let lo: i16 = t.data[offset + 1].to_i16()
+    (hi << 8) | lo
+}
+
+pub fn hgt_covers(t: HgtTile, lat: f64, lon: f64) -> bool {
+    lat >= t.south && lat <= t.south + 1.0 && lon >= t.west && lon <= t.west + 1.0
+}
+
+pub fn hgt_query(t: HgtTile, lat: f64, lon: f64) -> ElevationResult fails { HgtError } {
+    if !hgt_covers(t, lat, lon) {
+        fail HgtError { message: "Query ($lat, $lon) outside tile coverage" }
+    }
+    let k = t.samples_per_edge - 1
+    let k_f = k.to_f64()
+
+    let row_f = (t.south + 1.0 - lat) * k_f
+    let col_f = (lon - t.west) * k_f
+
+    let row_snap = if std.f64.abs(row_f - std.f64.round(row_f)) < 1e-9 {
+        std.f64.round(row_f)
+    } else { row_f }
+    let col_snap = if std.f64.abs(col_f - std.f64.round(col_f)) < 1e-9 {
+        std.f64.round(col_f)
+    } else { col_f }
+
+    let r0 = std.num.min(std.f64.floor(row_snap).to_u64(), k - 1)
+    let c0 = std.num.min(std.f64.floor(col_snap).to_u64(), k - 1)
+    let fr = row_snap - r0.to_f64()
+    let fc = col_snap - c0.to_f64()
+
+    let w_nw = (1.0 - fc) * (1.0 - fr)
+    let w_ne = fc * (1.0 - fr)
+    let w_sw = (1.0 - fc) * fr
+    let w_se = fc * fr
+
+    let nw = hgt_sample_raw(t, r0, c0)
+    let ne = hgt_sample_raw(t, r0, c0 + 1)
+    let sw = hgt_sample_raw(t, r0 + 1, c0)
+    let se = hgt_sample_raw(t, r0 + 1, c0 + 1)
+
+    let total: f64 = 0.0
+
+    if w_nw != 0.0 {
+        if nw == HGT_NODATA { return void_result() }
+        total += w_nw * nw.to_f64()
+    }
+    if w_ne != 0.0 {
+        if ne == HGT_NODATA { return void_result() }
+        total += w_ne * ne.to_f64()
+    }
+    if w_sw != 0.0 {
+        if sw == HGT_NODATA { return void_result() }
+        total += w_sw * sw.to_f64()
+    }
+    if w_se != 0.0 {
+        if se == HGT_NODATA { return void_result() }
+        total += w_se * se.to_f64()
+    }
+
+    valid_result(total)
+}

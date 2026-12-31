@@ -1,0 +1,9 @@
+Package {
+    name: "hgt_query"
+    version: "0.1.0"
+    entry: "hgt_query.main"
+    deps: [
+        Dep { name: "himalaya_engine" }
+        Dep { name: "raylib", allow_ffi: true }
+    ]
+}

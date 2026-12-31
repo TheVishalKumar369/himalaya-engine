@@ -5,4 +5,9 @@ export BLOOD_TOOLCHAIN=0.0.23
 
 cd "$(dirname "$0")/.."
 
-blood run -p nepal_viewer -- "$@"
+if [ ! -f build/nepal_viewer ]; then
+    echo "Binary not found. Run scripts/build.sh first."
+    exit 1
+fi
+
+./build/nepal_viewer "$@"

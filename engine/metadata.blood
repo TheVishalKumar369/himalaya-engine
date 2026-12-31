@@ -1,0 +1,151 @@
+namespace himalaya_engine
+
+pub struct DatasetMetadata {
+    grid_size: u64
+    elev_min: f32
+    elev_max: f32
+    bounds: GeoBounds
+    void_count: u64
+    total_pixels: u64
+    nodata_u16: u64
+    validation_status: str
+}
+
+pub fn metadata_grid_size(m: DatasetMetadata) -> u64 { m.grid_size }
+pub fn metadata_elev_min(m: DatasetMetadata) -> f32 { m.elev_min }
+pub fn metadata_elev_max(m: DatasetMetadata) -> f32 { m.elev_max }
+pub fn metadata_bounds(m: DatasetMetadata) -> GeoBounds { m.bounds }
+pub fn metadata_void_count(m: DatasetMetadata) -> u64 { m.void_count }
+
+pub struct MetadataError {
+    message: str
+}
+
+pub fn load_dataset_metadata(json_path: str) -> DatasetMetadata needs { raylib.Backend } fails { MetadataError } {
+    let text_opt = raylib.load_file_text(json_path)
+    let text = match text_opt {
+        .Some(t) => t
+        .None => fail MetadataError { message: "Cannot read metadata file: $json_path" }
+    }
+
+    let doc = try { std.json.Doc.parse(text)? } catch {
+        std.json.Bad { .. } => fail MetadataError { message: "Invalid JSON in metadata file: $json_path" }
+    }
+
+    let root = doc.root()
+
+    let grid_size_node = match root.get("grid_size") {
+        .Some(n) => n
+        .None => fail MetadataError { message: "Missing 'grid_size' in metadata" }
+    }
+    let grid_size = match grid_size_node.as_u64() {
+        .Some(v) => v
+        .None => fail MetadataError { message: "'grid_size' is not a valid integer" }
+    }
+
+    let elev_min_node = match root.get("elevation_min_m") {
+        .Some(n) => n
+        .None => fail MetadataError { message: "Missing 'elevation_min_m' in metadata" }
+    }
+    let elev_min = match elev_min_node.as_f64() {
+        .Some(v) => v.to_f32()
+        .None => fail MetadataError { message: "'elevation_min_m' is not a number" }
+    }
+
+    let elev_max_node = match root.get("elevation_max_m") {
+        .Some(n) => n
+        .None => fail MetadataError { message: "Missing 'elevation_max_m' in metadata" }
+    }
+    let elev_max = match elev_max_node.as_f64() {
+        .Some(v) => v.to_f32()
+        .None => fail MetadataError { message: "'elevation_max_m' is not a number" }
+    }
+
+    let bounds_node = match root.get("bounds") {
+        .Some(n) => n
+        .None => fail MetadataError { message: "Missing 'bounds' in metadata" }
+    }
+
+    let south = get_f64_field(bounds_node, "south")?
+    let north = get_f64_field(bounds_node, "north")?
+    let west = get_f64_field(bounds_node, "west")?
+    let east = get_f64_field(bounds_node, "east")?
+
+    let void_count: u64 = match root.get("void_count") {
+        .Some(n) => match n.as_u64() { .Some(v) => v, .None => 0 }
+        .None => 0
+    }
+
+    let total_pixels: u64 = match root.get("total_pixels") {
+        .Some(n) => match n.as_u64() { .Some(v) => v, .None => grid_size * grid_size }
+        .None => grid_size * grid_size
+    }
+
+    let nodata_u16: u64 = match root.get("nodata_u16") {
+        .Some(n) => match n.as_u64() { .Some(v) => v, .None => 0 }
+        .None => 0
+    }
+
+    let validation_status = match root.get("validation_status") {
+        .Some(n) => match n.as_str() { .Some(s) => s, .None => "UNKNOWN" }
+        .None => "UNKNOWN"
+    }
+
+    let encoding = match root.get("encoding") {
+        .Some(n) => match n.as_str() { .Some(s) => s, .None => "" }
+        .None => ""
+    }
+    if !std.text.contains(encoding, "u16") {
+        fail MetadataError { message: "Unsupported encoding: $encoding (expected u16)" }
+    }
+
+    let byte_order = match root.get("byte_order") {
+        .Some(n) => match n.as_str() { .Some(s) => s, .None => "little-endian" }
+        .None => "little-endian"
+    }
+    if byte_order != "little-endian" {
+        fail MetadataError { message: "Unsupported byte order: $byte_order (expected little-endian)" }
+    }
+
+    let expected_file_size = grid_size * grid_size * 2
+    let bounds = geo_bounds(south, north, west, east)
+
+    if elev_max < elev_min {
+        fail MetadataError { message: "elevation_max ($elev_max) < elevation_min ($elev_min)" }
+    }
+    if north <= south {
+        fail MetadataError { message: "bounds.north ($north) <= bounds.south ($south)" }
+    }
+    if east <= west {
+        fail MetadataError { message: "bounds.east ($east) <= bounds.west ($west)" }
+    }
+
+    DatasetMetadata {
+        grid_size, elev_min, elev_max, bounds,
+        void_count, total_pixels, nodata_u16,
+        validation_status
+    }
+}
+
+pub fn metadata_expected_bytes(m: DatasetMetadata) -> u64 {
+    m.grid_size * m.grid_size * 2
+}
+
+pub fn metadata_has_voids(m: DatasetMetadata) -> bool {
+    m.void_count > 0
+}
+
+pub fn metadata_validation(m: DatasetMetadata) -> view str {
+    m.validation_status
+}
+
+priv fn get_f64_field(node: std.json.DocNode, key: str) -> f64 fails { MetadataError } {
+    let field_node = match node.get(key) {
+        .Some(n) => n
+        .None => fail MetadataError { message: "Missing field '$key'" }
+    }
+    match field_node.as_f64() {
+        .Some(v) => v
+        .None => fail MetadataError { message: "Field '$key' is not a number" }
+    }
+}

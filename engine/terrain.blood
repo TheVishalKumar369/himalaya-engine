@@ -82,9 +82,37 @@ pub fn load_source_terrain(path: str, config: TerrainConfig) -> SourceTerrain ne
     let hmap_size = config.heightmap_size
     let expected = hmap_size * hmap_size * 2
     if raw.len() < expected {
-        raylib.trace_log(3, "ERROR: heightmap too small, got ${raw.len()} expected $expected")
+        raylib.trace_log(3, "ERROR: heightmap file size ${raw.len()} < expected $expected bytes")
+    }
+    if raw.len() != expected {
+        raylib.trace_log(2, "WARNING: heightmap file size ${raw.len()} != expected $expected bytes")
     }
 
+    let total = hmap_size * hmap_size
+    let heights: Vec<f32> = Vec.filled(total, 0.0)
+    let range = terrain_elev_range(config)
+    for i in 0..total {
+        let lo: u32 = raw[i * 2].to_u32()
+        let hi: u32 = raw[i * 2 + 1].to_u32()
+        let u16_val: u32 = lo | (hi << 8)
+        let elev: f32 = u16_val.to_f32() / 65535.0 * range + config.elev_min
+        heights[i] = elev
+    }
+    raylib.unload_file_data(move raw)
+    SourceTerrain { heightmap: heights, config }
+}
+
+pub fn load_source_terrain_validated(
+    path: str, meta: DatasetMetadata, world_size: f32, grid_n: u64
+) -> SourceTerrain needs { raylib.Backend } {
+    let raw = raylib.load_file_data(path)
+    let expected = metadata_expected_bytes(meta)
+    if raw.len() != expected {
+        raylib.trace_log(3, "ERROR: heightmap file size ${raw.len()} != expected $expected bytes")
+    }
+
+    let hmap_size = meta.grid_size
+    let config = terrain_config(world_size, grid_n, hmap_size, meta.elev_min, meta.elev_max, meta.bounds)
     let total = hmap_size * hmap_size
     let heights: Vec<f32> = Vec.filled(total, 0.0)
     let range = terrain_elev_range(config)
@@ -156,6 +184,38 @@ pub fn cleanup_render_terrain(move t: RenderTerrain) needs { raylib.Backend } {
 
 pub fn render_terrain_world_y(source: SourceTerrain, wx: f32, wz: f32, exag: f32) -> f32 {
     source_world_y(source, wx, wz) * exag
+}
+
+@derive(Copy)
+pub struct TerrainHit {
+    hit: bool
+    world_pos: raylib.Vector3
+}
+
+pub fn pick_terrain(
+    source: SourceTerrain, config: TerrainConfig,
+    ray: raylib.Ray, vert_exag: f32
+) -> TerrainHit {
+    let step: f32 = 1.0
+    let max_dist: f32 = 2000.0
+    let t: f32 = 0.0
+    while t < max_dist {
+        let px = ray.position.x + ray.direction.x * t
+        let py = ray.position.y + ray.direction.y * t
+        let pz = ray.position.z + ray.direction.z * t
+        let terrain_y = render_terrain_world_y(source, px, pz, vert_exag)
+        if py <= terrain_y {
+            return TerrainHit {
+                hit: true
+                world_pos: raylib.Vector3 { x: px, y: py, z: pz }
+            }
+        }
+        t += step
+    }
+    TerrainHit {
+        hit: false
+        world_pos: raylib.Vector3 { x: 0.0, y: 0.0, z: 0.0 }
+    }
 }
 
 priv fn build_terrain_chunk(

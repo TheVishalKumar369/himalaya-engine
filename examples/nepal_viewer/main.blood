@@ -29,16 +29,22 @@ pub fn main() {
         )
         defer himalaya_engine.close_window()
 
-        let bounds = himalaya_engine.geo_bounds(28.2, 28.7, 83.6, 84.1)
-        let terrain_cfg = himalaya_engine.terrain_config(
-            800.0, 4, 512,
-            64.0, 7967.0,
-            bounds
-        )
+        let dataset_path = "datasets/nepal/annapurna_512_u16.raw"
+        let meta_path = "datasets/nepal/annapurna_512_u16.json"
 
-        let source = himalaya_engine.load_source_terrain(
-            "datasets/nepal/annapurna_512_u16.raw", terrain_cfg
+        let meta = try { himalaya_engine.load_dataset_metadata(meta_path)? } catch {
+            himalaya_engine.MetadataError { message } => {
+                raylib.trace_log(3, "FATAL: cannot load dataset metadata: $message")
+                return
+            }
+        }
+
+        let world_size: f32 = 800.0
+        let grid_n: u64 = 4
+        let source = himalaya_engine.load_source_terrain_validated(
+            dataset_path, meta, world_size, grid_n
         )
+        let terrain_cfg = himalaya_engine.source_terrain_config(source)
 
         let terrain_shader = himalaya_engine.load_terrain_shader(
             "shaders/terrain/terrain.vs",
@@ -68,6 +74,12 @@ pub fn main() {
         let enable_tonemap: bool = true
         let lighting_preset: u64 = 1
         let show_scientific: bool = false
+
+        let pick_active: bool = false
+        let pick_lat: f64 = 0.0
+        let pick_lon: f64 = 0.0
+        let pick_source_elev: f32 = 0.0
+        let pick_render_elev: f32 = 0.0
 
         let frame: u64 = 0
         let fps_sum: f64 = 0.0
@@ -102,6 +114,20 @@ pub fn main() {
             if raylib.is_key_pressed(raylib.KEY_TAB) { show_scientific = !show_scientific }
             if raylib.is_key_down(raylib.KEY_LEFT_BRACKET) { sun_angle -= dt * 0.5 }
             if raylib.is_key_down(raylib.KEY_RIGHT_BRACKET) { sun_angle += dt * 0.5 }
+
+            if raylib.is_mouse_button_pressed(raylib.MOUSE_BUTTON_LEFT) {
+                let cam_view = himalaya_engine.camera_view(cam)
+                let mouse_pos = raylib.get_mouse_position()
+                let ray = raylib.get_screen_to_world_ray(mouse_pos, cam_view)
+                let hit = himalaya_engine.pick_terrain(source, terrain_cfg, ray, vert_exag)
+                if hit.hit {
+                    pick_active = true
+                    pick_lat = himalaya_engine.world_to_lat(hit.world_pos.z, terrain_cfg)
+                    pick_lon = himalaya_engine.world_to_lon(hit.world_pos.x, terrain_cfg)
+                    pick_source_elev = himalaya_engine.source_elevation_m(source, hit.world_pos.x, hit.world_pos.z)
+                    pick_render_elev = himalaya_engine.world_y_to_elev(hit.world_pos.y, terrain_cfg, vert_exag)
+                }
+            }
 
             let cam_pos = himalaya_engine.camera_position(cam)
             let sun_t = std.num.clamp(sun_angle, 0.0, 1.0)
@@ -178,10 +204,12 @@ pub fn main() {
             if show_hud {
                 draw_hud(
                     width, height,
-                    cam_pos, terrain_cfg, source,
+                    cam_pos, terrain_cfg, source, meta,
                     vert_exag, render_mode, sun_t,
                     enable_snow, enable_fog, lighting_preset,
-                    show_scientific
+                    show_scientific,
+                    pick_active, pick_lat, pick_lon,
+                    pick_source_elev, pick_render_elev
                 )
             }
 
@@ -214,9 +242,12 @@ priv fn draw_hud(
     cam_pos: raylib.Vector3,
     config: himalaya_engine.TerrainConfig,
     source: himalaya_engine.SourceTerrain,
+    meta: himalaya_engine.DatasetMetadata,
     vert_exag: f32, render_mode: u64, sun_t: f32,
     enable_snow: bool, enable_fog: bool,
-    lighting_preset: u64, show_scientific: bool
+    lighting_preset: u64, show_scientific: bool,
+    pick_active: bool, pick_lat: f64, pick_lon: f64,
+    pick_source_elev: f32, pick_render_elev: f32
 ) needs { raylib.Backend } {
     let fps = himalaya_engine.get_fps()
     let ft = raylib.get_frame_time()
@@ -227,7 +258,8 @@ priv fn draw_hud(
     let grey = raylib.Color { r: 160, g: 160, b: 160, a: 255 }
     let green = raylib.Color { r: 100, g: 255, b: 100, a: 255 }
 
-    let hud_h = if show_scientific { 320 } else { 200 }
+    let pick_h = if pick_active { 80 } else { 0 }
+    let hud_h = if show_scientific { 320 + pick_h } else { 200 + pick_h }
     raylib.draw_rectangle(10, 10, 440, hud_h, bg)
 
     raylib.draw_text("HIMALAYA ENGINE v0.1.0-alpha", 20, 18, 20, gold)
@@ -268,19 +300,43 @@ priv fn draw_hud(
     let light_name = if lighting_preset == 0 { "Daylight" } else { "Sunrise" }
     raylib.draw_text("Light: $light_name", 200, 133, 16, grey)
 
-    raylib.draw_text("Chunks: 16 | Tris: ~524k | SRTM 30m", 20, 155, 16, grey)
+    let grid_sz = himalaya_engine.metadata_grid_size(meta)
+    raylib.draw_text("Chunks: 16 | Grid: ${grid_sz}x${grid_sz} | SRTM 30m", 20, 155, 16, grey)
     raylib.draw_text("OpenGL 3.3 | GLSL 330 | Blood 0.0.23", 20, 177, 16, grey)
 
+    let sci_base = 200
+
+    if pick_active {
+        let pick_y = sci_base
+        let cyan = raylib.Color { r: 100, g: 220, b: 255, a: 255 }
+        raylib.draw_rectangle(12, pick_y - 2, 436, 76, raylib.Color { r: 0, g: 40, b: 0, a: 200 })
+        raylib.draw_text("--- TERRAIN PICK ---", 20, pick_y, 14, cyan)
+        let plat_i = (pick_lat * 100000.0).to_i64()
+        let plon_i = (pick_lon * 100000.0).to_i64()
+        let plat_d = plat_i / 100000
+        let plat_f = plat_i % 100000
+        let plon_d = plon_i / 100000
+        let plon_f = plon_i % 100000
+        raylib.draw_text("Lat: ${plat_d}.${plat_f}  Lon: ${plon_d}.${plon_f}", 20, pick_y + 18, 14, white)
+        let pse = pick_source_elev.to_i64()
+        let pre = pick_render_elev.to_i64()
+        raylib.draw_text("Source: ${pse}m  Rendered: ${pre}m  Exag: ${exag_pct}%", 20, pick_y + 36, 14, white)
+        raylib.draw_text("Datum: EGM96  Status: UNVALIDATED", 20, pick_y + 54, 14, grey)
+    }
+
     if show_scientific {
-        let sci_y = 200
+        let sci_y = sci_base + pick_h
         raylib.draw_rectangle(12, sci_y - 2, 436, 118, raylib.Color { r: 0, g: 0, b: 40, a: 200 })
         let cyan = raylib.Color { r: 100, g: 220, b: 255, a: 255 }
         raylib.draw_text("--- SCIENTIFIC DATA ---", 20, sci_y, 14, cyan)
-        raylib.draw_text("Dataset: NASA SRTM v3 (1 arcsec)", 20, sci_y + 18, 14, white)
-        raylib.draw_text("CRS: EPSG:4326 (WGS 84)", 20, sci_y + 36, 14, white)
-        raylib.draw_text("Vertical datum: EGM96 geoid", 20, sci_y + 54, 14, white)
-        raylib.draw_text("Resolution: ~30m | Grid: 512x512", 20, sci_y + 72, 14, white)
-        raylib.draw_text("Accuracy: UNVALIDATED", 20, sci_y + 90, 14,
+        let validation = himalaya_engine.metadata_validation(meta)
+        raylib.draw_text("CRS: EPSG:4326 (WGS 84)", 20, sci_y + 18, 14, white)
+        raylib.draw_text("Vertical datum: EGM96 geoid", 20, sci_y + 36, 14, white)
+        let elev_min_i = himalaya_engine.metadata_elev_min(meta).to_i64()
+        let elev_max_i = himalaya_engine.metadata_elev_max(meta).to_i64()
+        raylib.draw_text("Elev: ${elev_min_i}m - ${elev_max_i}m | Grid: ${grid_sz}x${grid_sz}", 20, sci_y + 54, 14, white)
+        raylib.draw_text("Native: ~30m | Render: resampled ${grid_sz}px", 20, sci_y + 72, 14, white)
+        raylib.draw_text("Accuracy: $validation", 20, sci_y + 90, 14,
             raylib.Color { r: 255, g: 100, b: 100, a: 255 })
     }
 
@@ -292,7 +348,7 @@ priv fn draw_hud(
         20, height - 45, 14, help_col
     )
     raylib.draw_text(
-        "F1 HUD | F3 Wire | Tab Scientific | M Tonemap"
+        "F1 HUD | F3 Wire | Tab Scientific | M Tonemap | Click Pick"
         20, height - 28, 14, help_col
     )
 }
