@@ -1,0 +1,262 @@
+namespace himalaya_engine
+
+// Tests for coordinate validation and conversion edge cases.
+// These exercise inputs that cannot be represented in JSON (NaN, Inf)
+// and inverse-only paths that coord_query does not expose.
+
+// --- validate_geodetic: NaN ---
+
+test "validate_geodetic rejects NaN latitude" {
+    assert validate_geodetic(std.f64.NAN, 0.0, 0.0) == .NonFiniteInput
+}
+
+test "validate_geodetic rejects NaN longitude" {
+    assert validate_geodetic(0.0, std.f64.NAN, 0.0) == .NonFiniteInput
+}
+
+test "validate_geodetic rejects NaN height" {
+    assert validate_geodetic(0.0, 0.0, std.f64.NAN) == .NonFiniteInput
+}
+
+// --- validate_geodetic: Infinity ---
+
+test "validate_geodetic rejects +Inf latitude" {
+    assert validate_geodetic(std.f64.INFINITY, 0.0, 0.0) == .NonFiniteInput
+}
+
+test "validate_geodetic rejects -Inf latitude" {
+    assert validate_geodetic(std.f64.NEG_INFINITY, 0.0, 0.0) == .NonFiniteInput
+}
+
+test "validate_geodetic rejects +Inf longitude" {
+    assert validate_geodetic(0.0, std.f64.INFINITY, 0.0) == .NonFiniteInput
+}
+
+test "validate_geodetic rejects -Inf longitude" {
+    assert validate_geodetic(0.0, std.f64.NEG_INFINITY, 0.0) == .NonFiniteInput
+}
+
+test "validate_geodetic rejects +Inf height" {
+    assert validate_geodetic(0.0, 0.0, std.f64.INFINITY) == .NonFiniteInput
+}
+
+test "validate_geodetic rejects -Inf height" {
+    assert validate_geodetic(0.0, 0.0, std.f64.NEG_INFINITY) == .NonFiniteInput
+}
+
+// --- validate_geodetic: out-of-range ---
+
+test "validate_geodetic rejects latitude > 90" {
+    assert validate_geodetic(90.001, 0.0, 0.0) == .InvalidLatitude
+}
+
+test "validate_geodetic rejects latitude < -90" {
+    assert validate_geodetic(-90.001, 0.0, 0.0) == .InvalidLatitude
+}
+
+test "validate_geodetic rejects longitude > 180" {
+    assert validate_geodetic(0.0, 180.001, 0.0) == .InvalidLongitude
+}
+
+test "validate_geodetic rejects longitude < -180" {
+    assert validate_geodetic(0.0, -180.001, 0.0) == .InvalidLongitude
+}
+
+test "validate_geodetic rejects height below -semi_minor" {
+    assert validate_geodetic(0.0, 0.0, -6356753.0) == .InvalidHeight
+}
+
+// --- validate_geodetic: boundary values accepted ---
+
+test "validate_geodetic accepts north pole" {
+    assert validate_geodetic(90.0, 0.0, 0.0) == .Valid
+}
+
+test "validate_geodetic accepts south pole" {
+    assert validate_geodetic(-90.0, 0.0, 0.0) == .Valid
+}
+
+test "validate_geodetic accepts antimeridian +180" {
+    assert validate_geodetic(0.0, 180.0, 0.0) == .Valid
+}
+
+test "validate_geodetic accepts antimeridian -180" {
+    assert validate_geodetic(0.0, -180.0, 0.0) == .Valid
+}
+
+test "validate_geodetic accepts zero height" {
+    assert validate_geodetic(0.0, 0.0, 0.0) == .Valid
+}
+
+test "validate_geodetic accepts negative height above limit" {
+    assert validate_geodetic(0.0, 0.0, -430.0) == .Valid
+}
+
+// --- validate_ecef: NaN ---
+
+test "validate_ecef rejects NaN x" {
+    assert validate_ecef(std.f64.NAN, 0.0, 1.0) == .NonFiniteInput
+}
+
+test "validate_ecef rejects NaN y" {
+    assert validate_ecef(0.0, std.f64.NAN, 1.0) == .NonFiniteInput
+}
+
+test "validate_ecef rejects NaN z" {
+    assert validate_ecef(0.0, 1.0, std.f64.NAN) == .NonFiniteInput
+}
+
+// --- validate_ecef: Infinity ---
+
+test "validate_ecef rejects +Inf x" {
+    assert validate_ecef(std.f64.INFINITY, 0.0, 0.0) == .NonFiniteInput
+}
+
+test "validate_ecef rejects -Inf y" {
+    assert validate_ecef(0.0, std.f64.NEG_INFINITY, 0.0) == .NonFiniteInput
+}
+
+test "validate_ecef rejects +Inf z" {
+    assert validate_ecef(0.0, 0.0, std.f64.INFINITY) == .NonFiniteInput
+}
+
+// --- validate_ecef: Earth center ---
+
+test "validate_ecef rejects Earth center (0,0,0)" {
+    assert validate_ecef(0.0, 0.0, 0.0) == .UndefinedEarthCenter
+}
+
+// --- validate_ecef: valid points ---
+
+test "validate_ecef accepts equatorial surface point" {
+    assert validate_ecef(6378137.0, 0.0, 0.0) == .Valid
+}
+
+test "validate_ecef accepts polar surface point" {
+    assert validate_ecef(0.0, 0.0, 6356752.314) == .Valid
+}
+
+test "validate_ecef accepts near-axis point" {
+    assert validate_ecef(0.001, 0.001, 6356752.0) == .Valid
+}
+
+// --- checked API: geodetic_to_ecef_checked ---
+
+test "geodetic_to_ecef_checked fails on NaN" {
+    let failed = try {
+        let _ = geodetic_to_ecef_checked(std.f64.NAN, 85.0, 1400.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "geodetic_to_ecef_checked fails on invalid latitude" {
+    let failed = try {
+        let _ = geodetic_to_ecef_checked(91.0, 85.0, 1400.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "geodetic_to_ecef_checked succeeds for valid input" {
+    let ecef = try { geodetic_to_ecef_checked(27.7172, 85.3240, 1400.0)? }
+        catch { CoordError { .. } => { assert false; return } }
+    assert ecef_x(ecef) != 0.0
+}
+
+// --- checked API: ecef_to_geodetic_checked ---
+
+test "ecef_to_geodetic_checked fails on Earth center" {
+    let failed = try {
+        let _ = ecef_to_geodetic_checked(0.0, 0.0, 0.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "ecef_to_geodetic_checked fails on NaN" {
+    let failed = try {
+        let _ = ecef_to_geodetic_checked(std.f64.NAN, 0.0, 6356752.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "ecef_to_geodetic_checked fails on Inf" {
+    let failed = try {
+        let _ = ecef_to_geodetic_checked(std.f64.INFINITY, 0.0, 0.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "ecef_to_geodetic_checked succeeds for valid surface point" {
+    let geo = try { ecef_to_geodetic_checked(6378137.0, 0.0, 0.0)? }
+        catch { CoordError { .. } => { assert false; return } }
+    let lat = geodetic_lat(geo)
+    let lon = geodetic_lon(geo)
+    assert std.f64.abs(lat) < 0.001
+    assert std.f64.abs(lon) < 0.001
+}
+
+// --- ecef_to_geodetic: exact polar axis ---
+
+test "ecef_to_geodetic handles exact north polar axis" {
+    let ecef = ecef_coord(0.0, 0.0, 6356752.314245179)
+    let geo = ecef_to_geodetic(ecef)
+    assert std.f64.abs(geodetic_lat(geo) - 90.0) < 1e-10
+    assert std.f64.abs(geodetic_height(geo)) < 0.01
+}
+
+test "ecef_to_geodetic handles exact south polar axis" {
+    let ecef = ecef_coord(0.0, 0.0, -6356752.314245179)
+    let geo = ecef_to_geodetic(ecef)
+    assert std.f64.abs(geodetic_lat(geo) + 90.0) < 1e-10
+    assert std.f64.abs(geodetic_height(geo)) < 0.01
+}
+
+test "ecef_to_geodetic handles north pole with height" {
+    let ecef = ecef_coord(0.0, 0.0, 6356752.314245179 + 8848.0)
+    let geo = ecef_to_geodetic(ecef)
+    assert std.f64.abs(geodetic_lat(geo) - 90.0) < 1e-10
+    assert std.f64.abs(geodetic_height(geo) - 8848.0) < 0.01
+}
+
+// --- ecef_to_geodetic: near-axis ---
+
+test "ecef_to_geodetic handles near-axis ECEF (small p)" {
+    let ecef = ecef_coord(0.001, 0.0, 6356752.0)
+    let geo = ecef_to_geodetic(ecef)
+    assert std.f64.abs(geodetic_lat(geo)) > 89.0
+    assert std.f64.is_finite(geodetic_lon(geo))
+    assert std.f64.is_finite(geodetic_height(geo))
+}
+
+// --- geodetic_to_ecef: forward determinism ---
+
+test "geodetic_to_ecef equator prime meridian" {
+    let geo = geodetic_coord(0.0, 0.0, 0.0)
+    let ecef = geodetic_to_ecef(geo)
+    assert std.f64.abs(ecef_x(ecef) - 6378137.0) < 0.001
+    assert std.f64.abs(ecef_y(ecef)) < 0.001
+    assert std.f64.abs(ecef_z(ecef)) < 0.001
+}
+
+test "geodetic_to_ecef north pole" {
+    let geo = geodetic_coord(90.0, 0.0, 0.0)
+    let ecef = geodetic_to_ecef(geo)
+    assert std.f64.abs(ecef_x(ecef)) < 0.001
+    assert std.f64.abs(ecef_y(ecef)) < 0.001
+    assert std.f64.abs(ecef_z(ecef) - 6356752.314245179) < 0.001
+}
+
+// --- coord_validation_message coverage ---
+
+test "coord_validation_message returns non-empty for all variants" {
+    assert std.text.len(coord_validation_message(.Valid)) > 0
+    assert std.text.len(coord_validation_message(.InvalidLatitude)) > 0
+    assert std.text.len(coord_validation_message(.InvalidLongitude)) > 0
+    assert std.text.len(coord_validation_message(.InvalidHeight)) > 0
+    assert std.text.len(coord_validation_message(.NonFiniteInput)) > 0
+    assert std.text.len(coord_validation_message(.UndefinedEarthCenter)) > 0
+}

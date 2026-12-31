@@ -14,7 +14,7 @@ Test point coverage (180 valid + 4 invalid = 184 total):
   - Named landmarks: 12 points (Everest, Annapurna, Kathmandu, etc.)
   - Nepal geographic extremes: 4 points (N/S/E/W boundaries)
   - Global edge cases: 32 points:
-    * Equator (5), poles with/without height (5), near-polar (4)
+    * Equator (5), poles with/without height (6), near-polar (4)
     * Near-axis ECEF via small-angle geodetic (3)
     * Antimeridian (4), negative heights (3)
     * Orbital altitude: GEO (35786km), 100km, ISS (408km)
@@ -26,15 +26,27 @@ Not exercisable via JSON CLI (but handled at API level):
   - Earth-center ECEF (0,0,0): validate_ecef() rejects; coord_query is forward-only
   - Degenerate ECEF (negative-radius): requires inverse-only entry point
 
-Tolerances (justified):
-  - Forward conversion (geodetic→ECEF): 0.001m (1mm)
-    Closed-form formula with f64 arithmetic. pyproj uses the same formula.
-    Any difference is purely f64 rounding order.
-  - Inverse conversion (ECEF→geodetic): 0.001m height, 1e-10° lat/lon
-    Bowring's method converges to 1e-12 rad ≈ 6μm. The 1mm tolerance
-    is conservative (100× the convergence threshold).
-  - Round-trip: 1e-9° lat/lon, 0.01m height
-    Accumulates forward + inverse error. Still sub-centimeter.
+Altitude-specific tolerances (measured and justified):
+  Tolerances are stratified by altitude to prevent orbital-altitude algorithmic
+  divergence from masking terrestrial regressions.
+
+  Forward conversion (geodetic->ECEF): 0.001m (1mm) at all altitudes.
+    Closed-form formula with f64 arithmetic; difference is rounding order.
+
+  Inverse conversion (ECEF->geodetic) — Bowring vs PROJ algorithm difference:
+    Terrestrial (h <= 10 km): 1e-10 deg lat (~0.011mm), 1e-6 m height (~1um)
+      Measured max: 4.18e-12 deg lat, 2.69e-7 m height. Tolerance is ~24x measured.
+    High-altitude (10-100 km): 1e-8 deg lat (~1.1mm), 1e-4 m height
+      Measured: 4.37e-10 deg lat, 2.61e-5 m height. Single point (100km).
+    Orbital (>100 km): 5e-8 deg lat (~5.6mm), 0.01 m height
+      Measured max: 1.11e-8 deg lat (1.24mm), 1.31e-3 m at ISS orbit (408km, 45N).
+
+  Round-trip: 1e-9 deg lat/lon, 0.01m height (all altitudes).
+
+  Near-polar longitude exclusion: at |lat| >= 89.99 deg, ECEF p = sqrt(x^2+y^2)
+    shrinks below ~1.1 km, making atan2(y,x) poorly conditioned. Longitude is
+    geometrically undefined at the poles. The threshold 89.99 deg corresponds
+    to p ~ 1.1 km where atan2 noise exceeds the test tolerance.
 
 Requirements:
   - pyproj >= 3.0 (pip install pyproj)
@@ -51,11 +63,31 @@ import unittest
 
 COORD_QUERY = os.path.join("build", "coord_query")
 
-# Tolerances
-FORWARD_XYZ_TOL_M = 0.001       # 1mm for forward ECEF
-INVERSE_LAT_TOL_DEG = 5e-8      # ~5.6mm; Bowring vs PROJ diverge up to ~1.1e-8° at orbital altitudes (h=408km, lat=45°)
-INVERSE_LON_TOL_DEG = 1e-10
-INVERSE_H_TOL_M = 0.01          # 1cm; Bowring vs PROJ diverge ~1.3mm at h=408km, lat=45°
+# --- Altitude classification thresholds ---
+TERRESTRIAL_MAX_H = 10000.0    # h <= 10 km (includes Everest at 8849m)
+HIGH_ALT_MAX_H = 100000.0     # 10 km < h <= 100 km (Karman line)
+# h > 100 km = orbital
+
+# --- Forward tolerances (all altitudes) ---
+FORWARD_XYZ_TOL_M = 0.001       # 1mm; closed-form, f64 rounding only
+
+# --- Inverse tolerances: terrestrial (h <= 10 km) ---
+# Measured max: lat 4.18e-12 deg, h 2.69e-7 m. Tolerance ~24x measured.
+TERRESTRIAL_INV_LAT_TOL_DEG = 1e-10   # ~0.011mm
+TERRESTRIAL_INV_LON_TOL_DEG = 1e-10
+TERRESTRIAL_INV_H_TOL_M = 1e-6        # 1 micrometer
+
+# --- Inverse tolerances: high-altitude (10-100 km) ---
+HIGH_ALT_INV_LAT_TOL_DEG = 1e-8       # ~1.1mm
+HIGH_ALT_INV_LON_TOL_DEG = 1e-10
+HIGH_ALT_INV_H_TOL_M = 1e-4           # 0.1mm
+
+# --- Inverse tolerances: orbital (>100 km) ---
+ORBITAL_INV_LAT_TOL_DEG = 5e-8        # ~5.6mm; Bowring/PROJ diverge at ISS orbit
+ORBITAL_INV_LON_TOL_DEG = 1e-10
+ORBITAL_INV_H_TOL_M = 0.01            # 1cm
+
+# --- Round-trip tolerances (all altitudes) ---
 ROUNDTRIP_LAT_TOL_DEG = 1e-9    # ~0.1mm
 ROUNDTRIP_LON_TOL_DEG = 1e-9
 ROUNDTRIP_H_TOL_M = 0.01        # 1cm
@@ -162,6 +194,28 @@ def generate_global_edge_cases():
         {"lat": -22.9068, "lon": -43.1729, "h": 11.0},   # Rio
         {"lat": 35.6762, "lon": 139.6503, "h": 40.0},    # Tokyo
     ]
+
+
+def classify_altitude(h):
+    """Classify a point's altitude for tolerance selection."""
+    ah = abs(h)
+    if ah <= TERRESTRIAL_MAX_H:
+        return "terrestrial"
+    elif ah <= HIGH_ALT_MAX_H:
+        return "high_altitude"
+    else:
+        return "orbital"
+
+
+def inverse_tol_for_altitude(h):
+    """Return (lat_tol_deg, lon_tol_deg, h_tol_m) for a given height."""
+    cat = classify_altitude(h)
+    if cat == "terrestrial":
+        return TERRESTRIAL_INV_LAT_TOL_DEG, TERRESTRIAL_INV_LON_TOL_DEG, TERRESTRIAL_INV_H_TOL_M
+    elif cat == "high_altitude":
+        return HIGH_ALT_INV_LAT_TOL_DEG, HIGH_ALT_INV_LON_TOL_DEG, HIGH_ALT_INV_H_TOL_M
+    else:
+        return ORBITAL_INV_LAT_TOL_DEG, ORBITAL_INV_LON_TOL_DEG, ORBITAL_INV_H_TOL_M
 
 
 def generate_invalid_points():
@@ -517,14 +571,17 @@ class TestNumericalStatistics(unittest.TestCase):
         self.assertLess(d_max, FORWARD_XYZ_TOL_M,
             f"Max 3D forward error {d_max:.4e}m exceeds tolerance")
 
-    def test_inverse_error_statistics(self):
-        """Report max/mean/RMS inverse conversion errors against pyproj."""
-        lat_errs, lon_errs, h_errs = [], [], []
+    def test_inverse_error_statistics_by_altitude(self):
+        """Report and enforce altitude-stratified inverse errors vs pyproj."""
+        cats = {
+            "terrestrial": {"lat": [], "lon": [], "h": [], "n": 0},
+            "high_altitude": {"lat": [], "lon": [], "h": [], "n": 0},
+            "orbital": {"lat": [], "lon": [], "h": [], "n": 0},
+        }
 
         for i, r in enumerate(self.results):
             if not r["valid"]:
                 continue
-            # Compare Blood inverse against pyproj inverse of same ECEF
             bx, by, bz = r["ecef_x"], r["ecef_y"], r["ecef_z"]
             ref_lat, ref_lon, ref_h = pyproj_ecef_to_geodetic(bx, by, bz)
 
@@ -534,40 +591,55 @@ class TestNumericalStatistics(unittest.TestCase):
                 lon_err = 360.0 - lon_err
             h_err = abs(r["inv_h"] - ref_h)
 
-            # Skip longitude at poles (geometrically undefined)
+            cat = classify_altitude(self.points[i]["h"])
+            cats[cat]["lat"].append(lat_err)
+            cats[cat]["h"].append(h_err)
+            cats[cat]["n"] += 1
             if abs(self.points[i]["lat"]) < 89.99:
-                lon_errs.append(lon_err)
-            lat_errs.append(lat_err)
-            h_errs.append(h_err)
-
-        n = len(lat_errs)
+                cats[cat]["lon"].append(lon_err)
 
         def stats(errs):
+            if not errs:
+                return 0, 0, 0
             mx = max(errs)
             mn = sum(errs) / len(errs)
             rms = math.sqrt(sum(e*e for e in errs) / len(errs))
             return mx, mn, rms
 
-        lat_max, lat_mean, lat_rms = stats(lat_errs)
-        lon_max, lon_mean, lon_rms = stats(lon_errs)
-        h_max, h_mean, h_rms = stats(h_errs)
+        tol_map = {
+            "terrestrial": (TERRESTRIAL_INV_LAT_TOL_DEG, TERRESTRIAL_INV_LON_TOL_DEG, TERRESTRIAL_INV_H_TOL_M),
+            "high_altitude": (HIGH_ALT_INV_LAT_TOL_DEG, HIGH_ALT_INV_LON_TOL_DEG, HIGH_ALT_INV_H_TOL_M),
+            "orbital": (ORBITAL_INV_LAT_TOL_DEG, ORBITAL_INV_LON_TOL_DEG, ORBITAL_INV_H_TOL_M),
+        }
 
-        lat_max_m = lat_max * 111320.0
-        lon_max_m = lon_max * 111320.0 * math.cos(math.radians(28.0))
+        print(f"\n  Inverse conversion errors vs pyproj (altitude-stratified):")
+        for cat_name in ["terrestrial", "high_altitude", "orbital"]:
+            c = cats[cat_name]
+            if not c["lat"]:
+                continue
+            lat_tol, lon_tol, h_tol = tol_map[cat_name]
+            lat_max, lat_mean, lat_rms = stats(c["lat"])
+            lon_max, lon_mean, lon_rms = stats(c["lon"])
+            h_max, h_mean, h_rms = stats(c["h"])
+            lat_max_m = lat_max * 111320.0
 
-        print(f"\n  Inverse conversion errors vs pyproj ({n} lat, {len(lon_errs)} lon):")
-        print(f"    Lat:  max={lat_max:.4e}° ({lat_max_m:.4e}m)  "
-              f"mean={lat_mean:.4e}°  RMS={lat_rms:.4e}°")
-        print(f"    Lon:  max={lon_max:.4e}° ({lon_max_m:.4e}m)  "
-              f"mean={lon_mean:.4e}°  RMS={lon_rms:.4e}°")
-        print(f"    H:    max={h_max:.4e}m  mean={h_mean:.4e}m  RMS={h_rms:.4e}m")
+            print(f"    {cat_name} ({c['n']} points):")
+            print(f"      Lat:  max={lat_max:.4e}° ({lat_max_m:.4e}m)  "
+                  f"mean={lat_mean:.4e}°  RMS={lat_rms:.4e}°")
+            print(f"      Lon:  max={lon_max:.4e}°  "
+                  f"mean={lon_mean:.4e}°  RMS={lon_rms:.4e}°")
+            print(f"      H:    max={h_max:.4e}m  mean={h_mean:.4e}m  RMS={h_rms:.4e}m")
 
-        self.assertLess(lat_max, INVERSE_LAT_TOL_DEG,
-            f"Max inverse lat error {lat_max:.4e}° exceeds tolerance")
-        self.assertLess(lon_max, INVERSE_LON_TOL_DEG,
-            f"Max inverse lon error {lon_max:.4e}° exceeds tolerance")
-        self.assertLess(h_max, INVERSE_H_TOL_M,
-            f"Max inverse height error {h_max:.4e}m exceeds tolerance")
+            with self.subTest(category=cat_name, metric="lat"):
+                self.assertLess(lat_max, lat_tol,
+                    f"{cat_name} inverse lat max {lat_max:.4e}° exceeds {lat_tol:.0e}°")
+            if c["lon"]:
+                with self.subTest(category=cat_name, metric="lon"):
+                    self.assertLess(lon_max, lon_tol,
+                        f"{cat_name} inverse lon max {lon_max:.4e}° exceeds {lon_tol:.0e}°")
+            with self.subTest(category=cat_name, metric="h"):
+                self.assertLess(h_max, h_tol,
+                    f"{cat_name} inverse h max {h_max:.4e}m exceeds {h_tol:.0e}m")
 
     def test_point_count_sufficient(self):
         """Verify we tested enough points."""

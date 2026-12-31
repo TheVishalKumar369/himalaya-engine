@@ -21,18 +21,41 @@ using EPSG:4979 (geodetic 3D) and EPSG:4978 (ECEF). 184 test points
 Both implementations use the same closed-form formula. The ~5 nanometer
 maximum difference is f64 rounding-order variation.
 
-### Inverse (ECEF → geodetic) vs PROJ
-
-| Metric | Max | Mean | RMS |
-|--------|-----|------|-----|
-| Latitude | 1.11×10⁻⁸° (1.24 mm) | 6.51×10⁻¹¹° | 8.28×10⁻¹⁰° |
-| Longitude | 2.84×10⁻¹⁴° (~0 mm) | 2.09×10⁻¹⁶° | 2.25×10⁻¹⁵° |
-| Height | 1.31×10⁻³ m | 7.50×10⁻⁶ m | 9.78×10⁻⁵ m |
+### Inverse (ECEF → geodetic) vs PROJ — altitude-stratified
 
 Blood uses Bowring's iterative method; PROJ uses a different algorithm.
-The 1.24mm maximum latitude difference occurs at ISS orbit altitude
-(408 km, 45°N), where the two algorithms diverge most. At Earth-surface
-altitudes, the difference is well below 0.001mm.
+The two algorithms agree at the sub-micrometer level for terrestrial
+altitudes but diverge at orbital altitudes where the iterative geometry
+changes. Tolerances are stratified to prevent orbital divergence from
+masking terrestrial regressions.
+
+#### Terrestrial (h ≤ 10 km, 177 points)
+
+| Metric | Max | Mean | RMS | Tolerance |
+|--------|-----|------|-----|-----------|
+| Latitude | 4.18×10⁻¹²° (0.47 μm) | 1.08×10⁻¹²° | 1.72×10⁻¹²° | 1×10⁻¹⁰° |
+| Longitude | 2.84×10⁻¹⁴° | 2.13×10⁻¹⁶° | 2.27×10⁻¹⁵° | 1×10⁻¹⁰° |
+| Height | 2.69×10⁻⁷ m (0.27 μm) | 6.39×10⁻⁸ m | 1.03×10⁻⁷ m | 1×10⁻⁶ m |
+
+Terrestrial tolerances are ~24× the measured maximum, providing strong
+regression detection without false positives.
+
+#### High-altitude (10–100 km, 1 point)
+
+| Metric | Max | Mean | RMS | Tolerance |
+|--------|-----|------|-----|-----------|
+| Latitude | 4.37×10⁻¹⁰° (0.049 mm) | 4.37×10⁻¹⁰° | 4.37×10⁻¹⁰° | 1×10⁻⁸° |
+| Height | 2.61×10⁻⁵ m | 2.61×10⁻⁵ m | 2.61×10⁻⁵ m | 1×10⁻⁴ m |
+
+#### Orbital (h > 100 km, 2 points: GEO 35786 km, ISS 408 km)
+
+| Metric | Max | Mean | RMS | Tolerance |
+|--------|-----|------|-----|-----------|
+| Latitude | 1.11×10⁻⁸° (1.24 mm) | 5.55×10⁻⁹° | 7.84×10⁻⁹° | 5×10⁻⁸° |
+| Height | 1.31×10⁻³ m | 6.56×10⁻⁴ m | 9.28×10⁻⁴ m | 1×10⁻² m |
+
+The 1.24 mm maximum latitude difference occurs at ISS orbit altitude
+(408 km, 45°N), where Bowring's and PROJ's algorithms diverge most.
 
 ### Round-trip (geodetic → ECEF → geodetic)
 
@@ -41,6 +64,14 @@ altitudes, the difference is well below 0.001mm.
 | Latitude | 1.07×10⁻¹³° | 7.20×10⁻¹⁵° | 1.25×10⁻¹⁴° |
 | Longitude | 2.84×10⁻¹⁴° | 4.18×10⁻¹⁶° | 2.78×10⁻¹⁵° |
 | Height | 1.30×10⁻⁸ m | 6.30×10⁻¹⁰ m | 1.29×10⁻⁹ m |
+
+### Near-polar longitude exclusion
+
+At |lat| ≥ 89.99°, ECEF p = sqrt(x² + y²) shrinks below ~1.1 km,
+making atan2(y, x) poorly conditioned. Longitude is geometrically
+undefined at the poles. The 89.99° threshold corresponds to p ≈ 1.1 km
+where atan2 noise exceeds the test tolerance. Longitude comparisons
+are excluded for these 10 polar test points.
 
 ### Important distinction: conversion precision vs real-world accuracy
 
@@ -186,8 +217,10 @@ Two independent validation paths exist:
 
 2. **`test_coordinate_conversions.py`** validates the **compiled Blood binary**
    (`coord_query`) directly against pyproj (EPSG:4979 ↔ EPSG:4978) across
-   184 test points (18 tests). This exercises the actual compiled code, not a
-   Python reimplementation.
+   184 test points (180 valid + 4 invalid, 18 tests). Inverse tolerances are
+   altitude-stratified (terrestrial / high-altitude / orbital) to prevent
+   orbital algorithmic divergence from masking terrestrial regressions. This
+   exercises the actual compiled code, not a Python reimplementation.
 
 The existing Blood/Python HGT parity tests (16 readings) additionally confirm
 that the two implementations agree on elevation queries.

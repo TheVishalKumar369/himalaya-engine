@@ -197,8 +197,9 @@ Python reimplementations validated against PROJ WGS84 geodesic — see `test_sci
 
 **What**: Native Blood coordinate types and WGS84 geodetic↔ECEF conversions.
 **Where**: `engine/coordinates.blood`, `examples/coord_query/`.
-**Result**: Forward conversion matches PROJ exactly (0.000m error across 172 points).
-Inverse uses Bowring's iterative method (max 0.049mm vs PROJ). Round-trip at ~3nm.
+**Result**: Forward conversion max error 5.12×10⁻⁹ m (f64 rounding) across 180 valid points.
+Inverse errors altitude-stratified: terrestrial max 0.47 μm lat, 0.27 μm height;
+orbital max 1.24 mm lat at ISS orbit (Bowring vs PROJ divergence). Round-trip max ~13 nm height.
 
 Types added in `engine/coordinates.blood`:
 
@@ -227,8 +228,10 @@ Conventions:
 - ECEF: right-handed, meters. X→prime meridian, Y→90°E, Z→north pole
 - **Height is NOT orthometric**. SRTM elevations must not be assigned to height_m.
 
-Validated against pyproj (EPSG:4979 ↔ EPSG:4978) across 184 deterministic test points (180 valid, 4 invalid)
-including Nepal grid, landmarks, poles, equator, antimeridian, GEO orbit altitude.
+Validated against pyproj (EPSG:4979 ↔ EPSG:4978) across 184 deterministic test points
+(180 valid, 4 invalid) including Nepal grid (132), landmarks (12), geographic extremes (4),
+global edge cases (32: poles, equator, antimeridian, near-axis ECEF, orbital altitudes).
+Inverse tolerances are altitude-stratified (terrestrial/high-altitude/orbital).
 
 ### Phase B.1: Per-Tile Coordinate System (future, for streaming)
 

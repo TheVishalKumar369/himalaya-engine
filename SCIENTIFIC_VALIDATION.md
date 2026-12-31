@@ -23,7 +23,7 @@ No independent field validation has been performed for any elevation data used b
    - See detailed error table below
 6. **f32 precision quantified**: World coordinate f32 truncation introduces max 0.0007m positional error (measured at test points).
 7. **Interpolation error bounded**: Bilinear interpolation residual is <10⁻¹² m for linear surfaces (numerical noise only), and bounded by h²/4 × |f″| for nonlinear surfaces (~0.002m for quadratic test surface).
-8. **Geodetic ↔ ECEF conversions (compiled Blood)**: The actual compiled Blood binary (`coord_query`) was compared against pyproj EPSG:4979↔4978. 176 deterministic test points across Nepal and global edge cases. Forward conversion produces exact agreement with PROJ (0.000m error). Inverse maximum difference: 0.049mm latitude (Bowring vs PROJ algorithm difference at GEO orbit altitude). Round-trip: ~3nm. See `test_coordinate_conversions.py`.
+8. **Geodetic ↔ ECEF conversions (compiled Blood)**: The actual compiled Blood binary (`coord_query`) was compared against pyproj EPSG:4979↔4978. 184 deterministic test points (180 valid, 4 invalid) across Nepal grid, landmarks, global edge cases, and orbital altitudes. Forward conversion: max 5.12×10⁻⁹ m (f64 rounding). Inverse errors stratified by altitude — terrestrial (177 pts): max 4.18×10⁻¹² deg lat (0.47 μm), max 2.69×10⁻⁷ m height; orbital (2 pts): max 1.11×10⁻⁸ deg lat (1.24 mm) at ISS orbit (408 km), max 1.31×10⁻³ m height (Bowring vs PROJ algorithm difference). Round-trip: max 1.07×10⁻¹³ deg lat, max 1.30×10⁻⁸ m height. See `test_coordinate_conversions.py`.
 
 ## Measured Errors After Ellipsoidal Fix
 

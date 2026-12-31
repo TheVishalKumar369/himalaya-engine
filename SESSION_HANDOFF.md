@@ -158,7 +158,7 @@ a measured value — runtime memory profiling was not performed.
    successfully but were not tested in a graphical session during this audit.
    Blood type checking and all source-level tests pass.
 
-## Phase 2.2 — Coordinate Types & Geodetic↔ECEF (COMPLETE)
+## Phase 2.2 — Coordinate Types & Geodetic↔ECEF (COMPLETE, CORRECTED)
 
 ### What Changed
 
@@ -167,12 +167,13 @@ geodetic↔ECEF conversion functions, independently verified against pyproj.
 
 | File | Change |
 |------|--------|
-| `engine/coordinates.blood` | New: GeodeticCoord, ECEFCoord, WGS84 constants, forward/inverse/checked conversions, validation |
+| `engine/coordinates.blood` | New: GeodeticCoord, ECEFCoord, WGS84 constants, forward/inverse/checked conversions, validation; `@derive(std.Eq)` on CoordValidation |
+| `engine/coordinates_tests.blood` | New: 44 Blood-native tests for NaN, Inf, Earth center, polar axis, boundary values, checked APIs |
 | `examples/coord_query/` | New: headless coordinate conversion tool |
 | `workspace.blood` | Added coord_query to workspace members |
 | `test_headless_terrain.py` | Strengthened: false-positive-prone tests now require numerical validation |
-| `test_coordinate_conversions.py` | New: 184-point verification against pyproj (18 tests, 180 valid + 4 invalid) |
-| `scripts/test.sh` | Added coord_query build and coordinate verification stage |
+| `test_coordinate_conversions.py` | New: 184-point verification against pyproj (18 tests, 180 valid + 4 invalid); altitude-stratified inverse tolerances |
+| `scripts/test.sh` | Added coord_query build, Blood native tests, and coordinate verification stages |
 
 ### Commits
 
@@ -180,9 +181,12 @@ geodetic↔ECEF conversion functions, independently verified against pyproj.
 a0b2f29 test: strengthen headless terrain tests against false positives
 cfab96e feat: add GeodeticCoord/ECEFCoord types and coordinate conversions
 b1e4daa test: add independent coordinate conversion verification (176 points)
+6485b2b fix: consolidate WGS84 constants, expand edge case coverage, fix numerical reporting
+2896e51 docs: correct numerical results and update point counts after audit
+f7b51d9 fix: altitude-stratified tolerances, Blood-native invalid input tests, doc corrections
 ```
 
-### Verification Results (Phase 2.2)
+### Verification Results (Phase 2.2, after correction pass)
 
 | Stage | Result |
 |-------|--------|
@@ -198,23 +202,71 @@ b1e4daa test: add independent coordinate conversion verification (176 points)
 | Build coord_query | PASS |
 | Headless terrain tests (22 tests) | 22/22 PASS |
 | HGT parity check (16 readings) | 16/16 PASS |
-| Coordinate conversions (18 tests, 184 pts) | 18/18 PASS |
-| **Total** | **13/13 stages, 0 failures** |
+| Blood native tests (44 tests) | 44/44 PASS |
+| Coordinate conversions (18 tests, 180 valid + 4 invalid) | 18/18 PASS |
+| **Total** | **14/14 stages, 0 failures** |
 
-### Numerical Results (180 valid points including orbital altitudes)
+### Numerical Results — Altitude-Stratified (180 valid points)
 
-| Measurement | Max | Mean | RMS |
+#### Forward (geodetic → ECEF): all altitudes
+
+| Metric | Max | Mean | RMS |
 |---|---|---|---|
-| Forward ECEF vs PROJ (3D) | 5.1223e-09 m | 3.4893e-09 m | 3.6315e-09 m |
-| Inverse lat vs PROJ | 1.1094e-08° (1.24 mm) | 6.5122e-11° | 8.2756e-10° |
-| Inverse lon vs PROJ | 2.8422e-14° (2.8 nm) | 2.0915e-16° | 2.2469e-15° |
-| Inverse height vs PROJ | 1.3119e-03 m | 7.4965e-06 m | 9.7805e-05 m |
-| Round-trip lat | 1.07e-13° | 7.20e-15° | 1.25e-14° |
-| Round-trip height | 1.3039e-08 m | 6.3034e-10 m | 1.2864e-09 m |
+| 3D position error | 5.12×10⁻⁹ m | 3.49×10⁻⁹ m | 3.63×10⁻⁹ m |
+
+#### Inverse (ECEF → geodetic) vs PROJ: terrestrial (177 points, h ≤ 10 km)
+
+| Metric | Max | Mean | RMS | Tolerance |
+|---|---|---|---|---|
+| Latitude | 4.18×10⁻¹²° (0.47 μm) | 1.08×10⁻¹²° | 1.72×10⁻¹²° | 1×10⁻¹⁰° |
+| Longitude | 2.84×10⁻¹⁴° | 2.13×10⁻¹⁶° | 2.27×10⁻¹⁵° | 1×10⁻¹⁰° |
+| Height | 2.69×10⁻⁷ m (0.27 μm) | 6.39×10⁻⁸ m | 1.03×10⁻⁷ m | 1×10⁻⁶ m |
+
+#### Inverse vs PROJ: high-altitude (1 point, 100 km)
+
+| Metric | Max | Tolerance |
+|---|---|---|
+| Latitude | 4.37×10⁻¹⁰° (0.049 mm) | 1×10⁻⁸° |
+| Height | 2.61×10⁻⁵ m | 1×10⁻⁴ m |
+
+#### Inverse vs PROJ: orbital (2 points, GEO + ISS)
+
+| Metric | Max | Mean | RMS | Tolerance |
+|---|---|---|---|---|
+| Latitude | 1.11×10⁻⁸° (1.24 mm) | 5.55×10⁻⁹° | 7.84×10⁻⁹° | 5×10⁻⁸° |
+| Height | 1.31×10⁻³ m | 6.56×10⁻⁴ m | 9.28×10⁻⁴ m | 1×10⁻² m |
+
+#### Round-trip (all altitudes)
+
+| Metric | Max | Mean | RMS |
+|---|---|---|---|
+| Latitude | 1.07×10⁻¹³° | 7.20×10⁻¹⁵° | 1.25×10⁻¹⁴° |
+| Height | 1.30×10⁻⁸ m | 6.30×10⁻¹⁰ m | 1.29×10⁻⁹ m |
 
 Note: Inverse lat/height max errors occur at ISS orbit altitude (408 km, 45°N)
-where Bowring's method and PROJ's algorithm diverge. Ground-level errors are
-sub-millimeter across all components.
+where Bowring's method and PROJ's algorithm diverge. Terrestrial errors are
+sub-micrometer across all components.
+
+### Correction Pass Changes
+
+1. **Altitude-stratified tolerances**: Inverse comparison now applies separate
+   tolerances for terrestrial (h ≤ 10 km), high-altitude (10–100 km), and
+   orbital (> 100 km). Terrestrial lat tolerance tightened from 5×10⁻⁸° to
+   1×10⁻¹⁰° (500× stricter). Original terrestrial thresholds recovered
+   from git history (`b1e4daa`: 1×10⁻⁹°) and strengthened further.
+
+2. **Blood-native invalid input tests**: 44 tests in `coordinates_tests.blood`
+   covering NaN (9), ±Inf (9), out-of-range (5), boundary values (6),
+   Earth center (1), valid ECEF (3), checked API failures (6), polar axis (3),
+   near-axis (1), forward determinism (2), validation messages (1).
+
+3. **Scientific documentation corrected**: SCIENTIFIC_VALIDATION.md no longer
+   claims "176 points" or "0.000m forward error". All docs now report
+   184 total (180 valid + 4 invalid), 5.12×10⁻⁹ m forward error,
+   and altitude-stratified inverse errors.
+
+4. **Near-polar longitude exclusion documented**: The 89.99° threshold
+   for longitude comparison exclusion is justified numerically.
 
 ## Outstanding Technical Debt
 

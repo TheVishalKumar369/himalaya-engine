@@ -43,7 +43,7 @@ pub struct ECEFCoord {
 }
 
 // Result of a coordinate validation check.
-@derive(Copy)
+@derive(Copy, std.Eq)
 pub enum CoordValidation {
     Valid
     InvalidLatitude

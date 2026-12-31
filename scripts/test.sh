@@ -78,8 +78,12 @@ run_check "Parity check (16 readings)" python3 parity.py synthetic-test --check 
 rm -f readings.json
 
 echo ""
-echo "=== Stage 6: Coordinate conversion verification ==="
-run_check "Coordinate conversions (18 tests, 184 points)" "$PYPROJ_PYTHON" -m unittest test_coordinate_conversions -v
+echo "=== Stage 6: Blood native tests ==="
+run_check "Coordinate validation tests (44 tests)" blood test engine/coordinates_tests.blood
+
+echo ""
+echo "=== Stage 7: Coordinate conversion verification ==="
+run_check "Coordinate conversions (18 tests, 180 valid + 4 invalid)" "$PYPROJ_PYTHON" -m unittest test_coordinate_conversions -v
 
 echo ""
 echo "=========================================="
