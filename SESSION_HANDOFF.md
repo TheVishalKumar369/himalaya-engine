@@ -30,7 +30,7 @@
 export PATH="$HOME/.blood/bin:$PATH"
 export BLOOD_TOOLCHAIN=0.0.23
 
-cd /home/vishal/Development/himalaya-engine
+cd himalaya-engine  # your local clone path
 
 # Build raylib backend (if not built)
 cd raylib-blood && make backend && cd ..
