@@ -188,11 +188,18 @@ pub fn synthetic_source_terrain(
 
 pub fn source_elevation_m(t: SourceTerrain, wx: f32, wz: f32) -> f32 {
     let size = t.config.heightmap_size
-    let u = (wx / t.config.world_size_x + 0.5) * size.to_f32()
-    let v = (wz / t.config.world_size_z + 0.5) * size.to_f32()
-    let ix = std.num.clamp(u.to_u64(), 0, size - 1)
-    let iz = std.num.clamp(v.to_u64(), 0, size - 1)
-    t.heightmap[iz * size + ix]
+    let size_f = size.to_f32()
+    let u = (wx / t.config.world_size_x + 0.5) * size_f - 0.5
+    let v = (wz / t.config.world_size_z + 0.5) * size_f - 0.5
+    let uc = std.num.clamp(u, 0.0, size_f - 1.0)
+    let vc = std.num.clamp(v, 0.0, size_f - 1.0)
+    let c0 = std.num.min(uc.floor().to_u64(), size - 2)
+    let r0 = std.num.min(vc.floor().to_u64(), size - 2)
+    let fx = uc - c0.to_f32()
+    let fy = vc - r0.to_f32()
+    let i = r0 * size + c0
+    (1.0 - fy) * ((1.0 - fx) * t.heightmap[i] + fx * t.heightmap[i + 1]) +
+    fy * ((1.0 - fx) * t.heightmap[i + size] + fx * t.heightmap[i + size + 1])
 }
 
 @derive(Copy)
@@ -205,17 +212,35 @@ pub fn source_elev_valid(e: SourceElevation) -> bool { e.valid }
 pub fn source_elev_height(e: SourceElevation) -> f32 { e.height_m }
 
 pub fn source_elevation_checked(t: SourceTerrain, wx: f32, wz: f32) -> SourceElevation {
+    source_elevation_bilinear(t, wx, wz)
+}
+
+pub fn source_elevation_bilinear(t: SourceTerrain, wx: f32, wz: f32) -> SourceElevation {
     let size = t.config.heightmap_size
-    let u = (wx / t.config.world_size_x + 0.5) * size.to_f32()
-    let v = (wz / t.config.world_size_z + 0.5) * size.to_f32()
-    let ix = std.num.clamp(u.to_u64(), 0, size - 1)
-    let iz = std.num.clamp(v.to_u64(), 0, size - 1)
-    let idx = iz * size + ix
-    if t.validity[idx] {
-        SourceElevation { valid: true, height_m: t.heightmap[idx] }
-    } else {
-        SourceElevation { valid: false, height_m: 0.0 }
+    let size_f = size.to_f32()
+    let u = (wx / t.config.world_size_x + 0.5) * size_f - 0.5
+    let v = (wz / t.config.world_size_z + 0.5) * size_f - 0.5
+    if u < -0.5 || u > size_f - 0.5 || v < -0.5 || v > size_f - 0.5 {
+        return SourceElevation { valid: false, height_m: 0.0 }
     }
+    let uc = std.num.clamp(u, 0.0, size_f - 1.0)
+    let vc = std.num.clamp(v, 0.0, size_f - 1.0)
+    let c0 = std.num.min(uc.floor().to_u64(), size - 2)
+    let r0 = std.num.min(vc.floor().to_u64(), size - 2)
+    let fx = uc - c0.to_f32()
+    let fy = vc - r0.to_f32()
+    let i = r0 * size + c0
+    let w00 = (1.0 - fx) * (1.0 - fy)
+    let w10 = fx * (1.0 - fy)
+    let w01 = (1.0 - fx) * fy
+    let w11 = fx * fy
+    if w00 > 0.0 && !t.validity[i] { return SourceElevation { valid: false, height_m: 0.0 } }
+    if w10 > 0.0 && !t.validity[i + 1] { return SourceElevation { valid: false, height_m: 0.0 } }
+    if w01 > 0.0 && !t.validity[i + size] { return SourceElevation { valid: false, height_m: 0.0 } }
+    if w11 > 0.0 && !t.validity[i + size + 1] { return SourceElevation { valid: false, height_m: 0.0 } }
+    let elev = w00 * t.heightmap[i] + w10 * t.heightmap[i + 1] +
+               w01 * t.heightmap[i + size] + w11 * t.heightmap[i + size + 1]
+    SourceElevation { valid: true, height_m: elev }
 }
 
 pub fn source_world_y(t: SourceTerrain, wx: f32, wz: f32) -> f32 {
@@ -269,6 +294,7 @@ pub fn render_terrain_world_y(source: SourceTerrain, wx: f32, wz: f32, exag: f32
 @derive(Copy)
 pub struct TerrainHit {
     hit: bool
+    valid: bool
     world_pos: raylib.Vector3
 }
 
@@ -317,8 +343,10 @@ pub fn pick_terrain(
             let fx = ray.position.x + ray.direction.x * final_t
             let fy = ray.position.y + ray.direction.y * final_t
             let fz = ray.position.z + ray.direction.z * final_t
+            let se = source_elevation_bilinear(source, fx, fz)
             return TerrainHit {
                 hit: true
+                valid: source_elev_valid(se)
                 world_pos: raylib.Vector3 { x: fx, y: fy, z: fz }
             }
         }
@@ -328,6 +356,7 @@ pub fn pick_terrain(
     }
     TerrainHit {
         hit: false
+        valid: false
         world_pos: raylib.Vector3 { x: 0.0, y: 0.0, z: 0.0 }
     }
 }
@@ -366,20 +395,22 @@ priv fn build_terrain_chunk(
     for iz in 0..stride {
         for ix in 0..stride {
             let idx = iz * stride + ix
-            let px = std.num.min(px_start + ix, hmap_size - 1)
-            let pz = std.num.min(pz_start + iz, hmap_size - 1)
+            let vert_px = px_start + ix
+            let vert_pz = pz_start + iz
+            let px = std.num.min(vert_px, hmap_size - 1)
+            let pz = std.num.min(vert_pz, hmap_size - 1)
             let elev = source.heightmap[pz * hmap_size + px]
             let h = (elev - config.elev_min) / m_per_unit
 
-            let wx = world_x_start + ix.to_f32() / verts_per_side.to_f32() * chunk_world_x
-            let wz = world_z_start + iz.to_f32() / verts_per_side.to_f32() * chunk_world_z
+            let wx = ((vert_px.to_f32() + 0.5) / hmap_size.to_f32() - 0.5) * config.world_size_x
+            let wz = ((vert_pz.to_f32() + 0.5) / hmap_size.to_f32() - 0.5) * config.world_size_z
 
             data.vertices[idx * 3] = wx
             data.vertices[idx * 3 + 1] = h
             data.vertices[idx * 3 + 2] = wz
 
-            data.texcoords[idx * 2] = (chunk_x.to_f32() + ix.to_f32() / verts_per_side.to_f32()) / grid_n.to_f32()
-            data.texcoords[idx * 2 + 1] = (chunk_z.to_f32() + iz.to_f32() / verts_per_side.to_f32()) / grid_n.to_f32()
+            data.texcoords[idx * 2] = (vert_px.to_f32() + 0.5) / hmap_size.to_f32()
+            data.texcoords[idx * 2 + 1] = (vert_pz.to_f32() + 0.5) / hmap_size.to_f32()
         }
     }
 

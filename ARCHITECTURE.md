@@ -89,6 +89,8 @@ Conversion functions: `geo_to_world_x/z`, `world_to_lat/lon`, `elev_to_world_y`,
 
 - **HGT tiles**: Pixel-is-point. Edge-registered. First/last samples sit on degree boundaries.
 - **Processed heightmaps**: Pixel-is-area. Sample centers at half-pixel offsets from grid edges.
+- **Half-cell correction**: Mesh vertices are placed at pixel centers, not grid boundaries. Query functions apply the same `-0.5` pixel offset. For a 512-pixel grid, the correction shifts vertex positions by ~54m.
+- **Edge behavior**: The mesh has `hmap_size + 1` unique vertices per edge but only `hmap_size` pixel values. The outermost vertices clamp to the nearest pixel, creating a narrow flat strip (~1 pixel wide) at terrain edges.
 
 ## Void Handling
 
@@ -96,6 +98,18 @@ Conversion functions: `geo_to_world_x/z`, `world_to_lat/lon`, `elev_to_world_y`,
 - Bilinear interpolation: positive-weight void propagates (query returns void)
 - Zero-weight corners: void values ignored
 - Processed heightmap: separate `.mask` file tracks per-pixel validity
+- `source_elevation_m()` returns bilinear-interpolated elevation (no validity check)
+- `source_elevation_bilinear()` returns `SourceElevation` with explicit validity flag
+- Mesh generation uses raw heightmap values (void pixels render as 0.0m elevation pits)
+- Terrain picking reports validity at the intersection point
+
+## Precision Analysis
+
+- Geographic coordinates: f64 throughout (sub-millimeter precision)
+- World coordinates: f32 (~0.05m precision at world_size=800)
+- Equirectangular projection error: ~3m over the 0.5° pilot region
+- cos(lat) correction computed at the region midpoint latitude
+- The f32 world coordinate quantization is well below the projection approximation error
 
 ## Shader Architecture
 

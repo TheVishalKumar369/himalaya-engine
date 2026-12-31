@@ -94,7 +94,8 @@ pub fn main() {
                     pick_active = true
                     pick_lat = himalaya_engine.world_to_lat(hit.world_pos.z, config)
                     pick_lon = himalaya_engine.world_to_lon(hit.world_pos.x, config)
-                    pick_elev = himalaya_engine.source_elevation_m(source, hit.world_pos.x, hit.world_pos.z)
+                    let src = himalaya_engine.source_elevation_bilinear(source, hit.world_pos.x, hit.world_pos.z)
+                    pick_elev = himalaya_engine.source_elev_height(src)
                 }
             }
 

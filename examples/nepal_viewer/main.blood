@@ -91,6 +91,7 @@ pub fn main() {
         let pick_lat: f64 = 0.0
         let pick_lon: f64 = 0.0
         let pick_source_elev: f32 = 0.0
+        let pick_source_valid: bool = true
         let pick_render_elev: f32 = 0.0
         let pick_native_elev: f64 = 0.0
         let pick_native_valid: bool = false
@@ -138,7 +139,9 @@ pub fn main() {
                     pick_active = true
                     pick_lat = himalaya_engine.world_to_lat(hit.world_pos.z, terrain_cfg)
                     pick_lon = himalaya_engine.world_to_lon(hit.world_pos.x, terrain_cfg)
-                    pick_source_elev = himalaya_engine.source_elevation_m(source, hit.world_pos.x, hit.world_pos.z)
+                    let src = himalaya_engine.source_elevation_bilinear(source, hit.world_pos.x, hit.world_pos.z)
+                    pick_source_valid = himalaya_engine.source_elev_valid(src)
+                    pick_source_elev = himalaya_engine.source_elev_height(src)
                     pick_render_elev = himalaya_engine.world_y_to_elev(hit.world_pos.y, terrain_cfg, vert_exag)
                     let native = himalaya_engine.elevation_service_query(elev_svc, pick_lat, pick_lon)
                     pick_native_valid = himalaya_engine.elevation_valid(native)
@@ -224,7 +227,7 @@ pub fn main() {
                     enable_snow, enable_fog, lighting_preset,
                     show_scientific,
                     pick_active, pick_lat, pick_lon,
-                    pick_source_elev, pick_render_elev,
+                    pick_source_valid, pick_source_elev, pick_render_elev,
                     pick_native_valid, pick_native_elev
                 )
             }
@@ -264,7 +267,7 @@ priv fn draw_hud(
     enable_snow: bool, enable_fog: bool,
     lighting_preset: u64, show_scientific: bool,
     pick_active: bool, pick_lat: f64, pick_lon: f64,
-    pick_source_elev: f32, pick_render_elev: f32,
+    pick_source_valid: bool, pick_source_elev: f32, pick_render_elev: f32,
     pick_native_valid: bool, pick_native_elev: f64
 ) needs { raylib.Backend } {
     let fps = himalaya_engine.get_fps()
@@ -291,9 +294,13 @@ priv fn draw_hud(
     raylib.draw_text("Frame: ${ft_ms}ms", 160, 45, 16, white)
     raylib.draw_text("${width}x${height}", 290, 45, 16, grey)
 
-    let source_elev = himalaya_engine.source_elevation_m(source, cam_pos.x, cam_pos.z)
-    let source_elev_i = source_elev.to_i64()
-    raylib.draw_text("Source elev: ${source_elev_i}m", 20, 67, 16, gold)
+    let cam_src = himalaya_engine.source_elevation_bilinear(source, cam_pos.x, cam_pos.z)
+    if himalaya_engine.source_elev_valid(cam_src) {
+        let source_elev_i = himalaya_engine.source_elev_height(cam_src).to_i64()
+        raylib.draw_text("Source elev: ${source_elev_i}m", 20, 67, 16, gold)
+    } else {
+        raylib.draw_text("Source elev: NoData", 20, 67, 16, raylib.Color { r: 255, g: 80, b: 80, a: 255 })
+    }
 
     let render_elev = himalaya_engine.world_y_to_elev(cam_pos.y, config, vert_exag)
     let render_elev_i = render_elev.to_i64()
@@ -327,9 +334,15 @@ priv fn draw_hud(
         raylib.draw_text("--- TERRAIN PICK ---", 20, pick_y, 14, cyan)
         let pick_coord = himalaya_engine.format_coord(pick_lat, pick_lon, 5)
         raylib.draw_text(pick_coord, 20, pick_y + 18, 14, white)
-        let pse = pick_source_elev.to_i64()
-        let pre = pick_render_elev.to_i64()
-        raylib.draw_text("Processed: ${pse}m  Rendered: ${pre}m  Exag: ${exag_pct}%", 20, pick_y + 36, 14, white)
+        if pick_source_valid {
+            let pse = pick_source_elev.to_i64()
+            let pre = pick_render_elev.to_i64()
+            raylib.draw_text("Processed: ${pse}m  Rendered: ${pre}m  Exag: ${exag_pct}%", 20, pick_y + 36, 14, white)
+        } else {
+            let pre = pick_render_elev.to_i64()
+            raylib.draw_text("Processed: NoData  Rendered: ${pre}m  Exag: ${exag_pct}%", 20, pick_y + 36, 14,
+                raylib.Color { r: 255, g: 160, b: 80, a: 255 })
+        }
         if pick_native_valid {
             let native_str = std.text.fmt_f64_fixed_ties_even(pick_native_elev, 1)
             raylib.draw_text("Native HGT: ${native_str}m (1-arcsec, bilinear)", 20, pick_y + 54, 14, gold)
