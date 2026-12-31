@@ -92,3 +92,48 @@ pub fn dataset_source(d: DatasetInfo) -> view str { d.source_name }
 pub fn dataset_crs(d: DatasetInfo) -> view str { d.horizontal_crs }
 pub fn dataset_datum(d: DatasetInfo) -> view str { d.vertical_datum }
 pub fn dataset_resolution(d: DatasetInfo) -> i32 { d.resolution_arcsec }
+
+pub fn format_lat(lat: f64, decimals: u64) -> str {
+    let abs_lat = std.f64.abs(lat)
+    let suffix = if lat >= 0.0 { "N" } else { "S" }
+    let s = std.text.fmt_f64_fixed_ties_even(abs_lat, decimals)
+    "$s$suffix"
+}
+
+pub fn format_lon(lon: f64, decimals: u64) -> str {
+    let abs_lon = std.f64.abs(lon)
+    let suffix = if lon >= 0.0 { "E" } else { "W" }
+    let s = std.text.fmt_f64_fixed_ties_even(abs_lon, decimals)
+    "$s$suffix"
+}
+
+pub fn format_coord(lat: f64, lon: f64, decimals: u64) -> str {
+    let lat_s = format_lat(lat, decimals)
+    let lon_s = format_lon(lon, decimals)
+    "$lat_s, $lon_s"
+}
+
+pub fn format_elevation(elev_m: f64, decimals: u64) -> str {
+    let s = std.text.fmt_f64_fixed_ties_even(elev_m, decimals)
+    "${s}m"
+}
+
+@derive(Copy)
+pub enum TerrainMode {
+    Scientific
+    Visualization
+}
+
+pub fn mode_name(m: TerrainMode) -> str {
+    match m {
+        .Scientific => "Scientific (1:1)"
+        .Visualization => "Visualization"
+    }
+}
+
+pub fn is_scientific(m: TerrainMode) -> bool {
+    match m {
+        .Scientific => true
+        .Visualization => false
+    }
+}

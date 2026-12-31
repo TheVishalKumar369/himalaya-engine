@@ -30,6 +30,7 @@ pub fn main() {
         defer himalaya_engine.close_window()
 
         let dataset_path = "datasets/nepal/annapurna_512_u16.raw"
+        let mask_path = "datasets/nepal/annapurna_512_u16.mask"
         let meta_path = "datasets/nepal/annapurna_512_u16.json"
 
         let meta = try { himalaya_engine.load_dataset_metadata(meta_path)? } catch {
@@ -41,9 +42,14 @@ pub fn main() {
 
         let world_size: f32 = 800.0
         let grid_n: u64 = 4
-        let source = himalaya_engine.load_source_terrain_validated(
-            dataset_path, meta, world_size, grid_n
-        )
+        let source = try { himalaya_engine.load_source_terrain_validated(
+            dataset_path, mask_path, meta, world_size, grid_n
+        )? } catch {
+            himalaya_engine.TerrainError { message } => {
+                raylib.trace_log(3, "FATAL: cannot load terrain: $message")
+                return
+            }
+        }
         let terrain_cfg = himalaya_engine.source_terrain_config(source)
 
         let terrain_shader = himalaya_engine.load_terrain_shader(
@@ -284,13 +290,8 @@ priv fn draw_hud(
 
     let lat = himalaya_engine.world_to_lat(cam_pos.z, config)
     let lon = himalaya_engine.world_to_lon(cam_pos.x, config)
-    let lat_i = (lat * 10000.0).to_i64()
-    let lon_i = (lon * 10000.0).to_i64()
-    let lat_deg = lat_i / 10000
-    let lat_frac = lat_i % 10000
-    let lon_deg = lon_i / 10000
-    let lon_frac = lon_i % 10000
-    raylib.draw_text("Lat: ${lat_deg}.${lat_frac}N  Lon: ${lon_deg}.${lon_frac}E", 20, 111, 16, white)
+    let coord_str = himalaya_engine.format_coord(lat, lon, 5)
+    raylib.draw_text(coord_str, 20, 111, 16, white)
 
     let mode_name = himalaya_engine.render_mode_name(render_mode)
     raylib.draw_text("Mode: $mode_name", 20, 133, 16, grey)
@@ -309,13 +310,8 @@ priv fn draw_hud(
         let cyan = raylib.Color { r: 100, g: 220, b: 255, a: 255 }
         raylib.draw_rectangle(12, pick_y - 2, 436, 76, raylib.Color { r: 0, g: 40, b: 0, a: 200 })
         raylib.draw_text("--- TERRAIN PICK ---", 20, pick_y, 14, cyan)
-        let plat_i = (pick_lat * 100000.0).to_i64()
-        let plon_i = (pick_lon * 100000.0).to_i64()
-        let plat_d = plat_i / 100000
-        let plat_f = plat_i % 100000
-        let plon_d = plon_i / 100000
-        let plon_f = plon_i % 100000
-        raylib.draw_text("Lat: ${plat_d}.${plat_f}  Lon: ${plon_d}.${plon_f}", 20, pick_y + 18, 14, white)
+        let pick_coord = himalaya_engine.format_coord(pick_lat, pick_lon, 5)
+        raylib.draw_text(pick_coord, 20, pick_y + 18, 14, white)
         let pse = pick_source_elev.to_i64()
         let pre = pick_render_elev.to_i64()
         raylib.draw_text("Source: ${pse}m  Rendered: ${pre}m  Exag: ${exag_pct}%", 20, pick_y + 36, 14, white)

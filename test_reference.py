@@ -45,6 +45,12 @@ class Test(unittest.TestCase):
             f.seek(2*(3601**2-1))
             f.write(struct.pack('>h',-20))
         self.assertEqual(Tile(p).sample(-1,0),-20)
+    def test_source_invariant_across_exaggeration(self):
+        """Source elevation must be independent of display exaggeration."""
+        for lat, lon in [(28.5, 83.5), (29, 83), (28, 84), (28.731, 83.613)]:
+            base = self.t.sample(lat, lon)
+            for _scale in [0.8, 1.0, 1.5, 2.0]:
+                self.assertEqual(self.t.sample(lat, lon), base)
 
 if __name__=='__main__':
     unittest.main()

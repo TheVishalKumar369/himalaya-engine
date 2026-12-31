@@ -1,0 +1,31 @@
+{
+  "bounds": {
+    "south": 28.2,
+    "north": 28.7,
+    "west": 83.6,
+    "east": 84.1
+  },
+  "grid_size": 512,
+  "elevation_min_m": 71.518127,
+  "elevation_max_m": 7962.866821,
+  "encoding": "u16 little-endian, row-major from NW",
+  "byte_order": "little-endian",
+  "nodata_u16": 0,
+  "nodata_policy": "void pixels encoded as 0, separate .mask file marks validity (1=valid, 0=void)",
+  "void_count": 0,
+  "total_pixels": 262144,
+  "grid_registration": "pixel-is-area (sample centers at half-pixel offsets)",
+  "horizontal_crs": "EPSG:4326 (WGS 84)",
+  "vertical_datum": "EGM96 geoid",
+  "source": "Mapzen Terrain Tiles (composite, includes NASA SRTM among others)",
+  "source_url": "https://s3.amazonaws.com/elevation-tiles-prod/skadi/",
+  "distributor": "Mapzen / Tilezen via AWS S3",
+  "upstream_datasets": "Multiple: NASA SRTM, ASTER GDEM, NED, ETOPO1 (per-pixel provenance unknown)",
+  "product_version": "Mapzen joerd (version unknown)",
+  "acquisition_epoch": "Mixed (SRTM: Feb 2000, others vary)",
+  "download_date": "unknown",
+  "processing_history": "Mapzen gap-fill + mosaic -> HGT tiles -> bilinear resampling to 512x512 u16",
+  "license": "Public domain (component datasets are public domain)",
+  "validation_status": "UNVALIDATED",
+  "attribution": "Elevation data from Mapzen Terrain Tiles; upstream sources include NASA/USGS SRTM"
+}
