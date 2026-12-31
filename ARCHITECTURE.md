@@ -50,6 +50,8 @@ The engine separates data-loading operations from GPU operations:
 
 Headless tools provide `std.sys.Host` (which includes `std.sys.Fs`) without providing `raylib.Backend`. The Blood type system enforces this at compile time — a function with `needs { raylib.Backend }` cannot be called without a GPU context.
 
+**Link-time caveat:** Because headless tools depend on the `himalaya_engine` package, which contains modules referencing raylib types (e.g. `RenderTerrain`, `raylib.Model`), the Blood package system requires `raylib` as a build dependency. This causes the linker to pull in `libGL.so.1` and `libX11.so.6` as shared library dependencies even for headless binaries. These libraries must be present on the system but are never initialized — no GPU context, window, or display server connection is created. The tools run correctly without `DISPLAY` or `WAYLAND_DISPLAY`. Eliminating this link-time dependency would require splitting the engine into separate headless and graphical packages (planned for a future release).
+
 ## Data Flow
 
 ```
