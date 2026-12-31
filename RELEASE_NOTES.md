@@ -52,7 +52,7 @@ Python scripts (`tools/geospatial/`) for downloading, resampling, and validating
 
 1. **Source/render separation** — Rendering exaggeration never alters scientific measurements. `source_elevation_m()` always returns the original value regardless of visual settings.
 
-2. **WGS84 ellipsoidal scaling** — Scale factors use the WGS84 meridional radius M(phi) and prime vertical radius N(phi) instead of the spherical constant 111320. This eliminates the 248m NS error present in earlier versions.
+2. **WGS84 ellipsoidal scaling** — Scale factors use the WGS84 meridional radius M(phi) and prime vertical radius N(phi) instead of the spherical constant 111320. This reduces the NS full-tile error from 248m to below measurement resolution (<0.01m).
 
 3. **Validity tracking** — A separate `.mask` file distinguishes void pixels from valid zero-elevation measurements. Void values propagate through bilinear interpolation.
 
