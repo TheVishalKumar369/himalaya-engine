@@ -11,6 +11,7 @@ uniform vec3 ambientColor;
 uniform vec3 fogColor;
 uniform float fogDensity;
 uniform vec3 camPos;
+uniform float vertExag;
 uniform float elevMin;
 uniform float elevScale;
 uniform float renderModeF;
@@ -41,7 +42,8 @@ float valueNoise(vec2 p) {
 void main() {
     vec3 N = normalize(worldNormal);
     float elev = elevMin + worldPos.y * elevScale;
-    float slope = N.y;
+    // Shade the displayed mesh, but classify surfaces using unexaggerated slope.
+    float slope = normalize(vec3(N.x, N.y * vertExag, N.z)).y;
     float dist = length(worldPos - camPos);
     int renderMode = int(renderModeF + 0.5);
 
@@ -64,113 +66,118 @@ void main() {
         return;
     }
 
-    float n1 = valueNoise(worldPos.xz * 0.015);
-    float n2 = valueNoise(worldPos.xz * 0.04 + 73.0);
+    // Anchor the colour breakup to terrain coordinates, independent of camera and relief.
+    vec2 ground = worldPos.xz;
+    float n1 = valueNoise(ground * 0.045);
+    float n2 = valueNoise(ground * 0.29 + 73.0);
+    vec2 detailUV = ground * 1.35 + vec2(0.0, elev * 0.012);
+    float footprint = max(length(dFdx(detailUV)), length(dFdy(detailUV)));
+    float grain = (valueNoise(detailUV) - 0.5) * (1.0 - smoothstep(0.28, 0.85, footprint));
+    float zone = elev + (n1 - 0.5) * 420.0;
+    float forestT = smoothstep(2000.0, 3000.0, zone);
+    float alpineT = smoothstep(3000.0, 3800.0, zone);
+    float rockT = smoothstep(3500.0, 4500.0, zone);
 
-    float forestT = smoothstep(2000.0, 3000.0, elev);
-    float alpineT = smoothstep(3000.0, 3800.0, elev);
-    float rockT = smoothstep(3500.0, 4500.0, elev);
-
-    vec3 forest = mix(vec3(0.07, 0.13, 0.04), vec3(0.14, 0.22, 0.07), n1);
-    vec3 alpine = mix(vec3(0.19, 0.17, 0.10), vec3(0.16, 0.20, 0.09), n2);
-    vec3 darkRock = vec3(0.22, 0.19, 0.15);
-    vec3 granite = vec3(0.42, 0.39, 0.34);
-    vec3 cliff = vec3(0.33, 0.28, 0.22);
-    vec3 rock = mix(darkRock, granite, n1);
-    rock = mix(rock, cliff, n2 * 0.3);
-    rock = mix(rock, vec3(0.44, 0.41, 0.37), smoothstep(4500.0, 6500.0, elev) * 0.3);
-    vec3 gravel = mix(vec3(0.28, 0.24, 0.18), vec3(0.33, 0.29, 0.22), n2);
-
+    vec3 forest = mix(vec3(0.026, 0.058, 0.045), vec3(0.085, 0.119, 0.061), n1);
+    vec3 alpine = mix(vec3(0.18, 0.132, 0.073), vec3(0.10, 0.125, 0.068), n2);
+    vec3 rock = mix(vec3(0.069, 0.076, 0.098), vec3(0.27, 0.239, 0.223),
+                    clamp(0.65 * n1 + 0.35 * n2 + grain * 0.40, 0.0, 1.0));
+    float cliff = 1.0 - smoothstep(0.42, 0.78, slope);
     vec3 baseColor = mix(forest, alpine, forestT);
-    baseColor = mix(baseColor, mix(gravel, rock, 0.55), alpineT);
-    baseColor = mix(baseColor, rock, rockT);
+    baseColor = mix(baseColor, rock, max(cliff, mix(alpineT, rockT, 0.65)));
 
-    float slopeRock = smoothstep(0.55, 0.25, slope);
-    baseColor = mix(baseColor, rock, slopeRock * 0.85);
-
-    float snowCoverage = 0.0;
-    vec3 snowColor = vec3(0.92, 0.93, 0.95);
-
-    if (elev > 3000.0) {
-        float elevFactor = smoothstep(3500.0, 5500.0, elev);
-        float slopeFactor = smoothstep(0.15, 0.7, slope);
-        float highElev = smoothstep(5500.0, 7000.0, elev);
-        slopeFactor = mix(slopeFactor, max(slopeFactor, 0.4), highElev);
-
-        float patchZone = 1.0 - smoothstep(3500.0, 4500.0, elev);
-        float patch = smoothstep(0.3, 0.7, n2);
-        elevFactor *= mix(1.0, patch, patchZone * 0.6);
-
-        snowCoverage = elevFactor * slopeFactor;
-        snowCoverage += (n1 - 0.5) * 0.08 * elevFactor;
-        snowCoverage *= smoothstep(0.1, 0.25, slope);
-        snowCoverage = clamp(snowCoverage, 0.0, 1.0);
-
-        if (snowCoverage > 0.05) {
-            float NdotL = max(dot(N, sunDir), 0.0);
-            vec3 sunlit = vec3(0.95, 0.94, 0.93);
-            vec3 shadow = vec3(0.63, 0.70, 0.80);
-            snowColor = mix(shadow, sunlit, smoothstep(-0.05, 0.5, NdotL));
-            snowColor = mix(snowColor, snowColor * vec3(0.82, 0.90, 0.98),
-                smoothstep(5800.0, 7200.0, elev) * 0.2);
-        }
-    }
+    // Illustrative snow line in metres. Steep faces shed snow even near summits.
+    float drift = (n2 - 0.5) * 640.0 + grain * 320.0;
+    float cold = smoothstep(4070.0, 5080.0, zone + drift);
+    float retention = smoothstep(0.48, 0.79, slope + drift * 0.00031
+                                  + 0.09 * smoothstep(5100.0, 7100.0, elev));
+    float snowCoverage = cold * retention;
+    vec3 snowColor = vec3(0.90, 0.94, 1.0);
 
     float snowActive = snowCoverage * step(0.5, enableSnow);
+    vec3 shadeN = N;
+    if (renderMode == 0 || renderMode == 1) {
+        // Metres in the original terrain frame. Use a separate shading normal
+        // so that scientific views and the snow mask keep the mesh normal.
+        vec3 m = vec3(ground.x * (elevScale * vertExag), elev,
+                      ground.y * (elevScale * vertExag));
+        vec3 physicalN = normalize(vec3(N.x, N.y * vertExag, N.z));
+        vec3 w = physicalN * physicalN;
+        w *= w;
+        w /= dot(w, vec3(1.0));
+        float pixel = max(length(dFdx(m)), length(dFdy(m)));
+        // Blend projections on cliffs. Tilt bedding along the ridge.
+        vec3 q = m / 19.0;
+        q.y = 2.4 * q.y + 0.36 * q.x - 0.21 * q.z + n2;
+        float relief = dot(w, vec3(valueNoise(q.zy + 31.0),
+                                   valueNoise(q.xz), valueNoise(q.xy + 9.0))) - 0.5;
+        float fade = 1.0 - smoothstep(2.0, 10.0, pixel);
+        float fine = valueNoise(vec2(m.x + 0.53*m.y, m.z - 0.72*m.y) / 3.8) - 0.5;
+        float fineFade = 1.0 - smoothstep(0.7, 2.6, pixel);
+        float stone = max(cliff, mix(alpineT, rockT, 0.65));
+        float mottling = grain * 0.64 + relief * fade + fine * fineFade * 0.55;
+        float soil = smoothstep(0.27, 0.80, mottling + 0.42 * (n2 - 0.5));
+        baseColor = mix(baseColor, vec3(0.119, 0.099, 0.062), soil * (1.0 - stone) * 0.52);
+        baseColor *= clamp(1.12 + 0.74 * mottling + 0.28 * (n2 - 0.5), 0.49, 1.84);
+        snowColor *= clamp(0.94 + 0.13 * mottling, 0.81, 1.0);
+
+        // Surface gradient bump mapping. Derivatives stay outside pixel-varying branches.
+        vec3 dx = dFdx(m), dy = dFdy(m);
+        vec3 r1 = cross(dy, physicalN), r2 = cross(physicalN, dx);
+        float det = dot(dx, r1);
+        vec2 dh = vec2(dFdx(relief), dFdy(relief)) * (2.15 * fade)
+                + vec2(dFdx(fine), dFdy(fine)) * (0.36 * fineFade);
+        dh *= mix(0.80, 1.45, stone) * mix(1.0, 0.32, snowActive);
+        vec3 grad = (dh.x * r1 + dh.y * r2) * sign(det) / max(abs(det), 0.00001);
+        vec3 perturbed = physicalN - grad * min(1.0, 0.48 / max(length(grad), 0.00001));
+        shadeN = normalize(vec3(perturbed.x, perturbed.y / vertExag, perturbed.z));
+    }
     vec3 albedo = mix(baseColor, snowColor, snowActive);
 
     if (renderMode == 1) { finalColor = vec4(sqrt(albedo), 1.0); return; }
     if (renderMode == 2) { finalColor = vec4(N * 0.5 + 0.5, 1.0); return; }
     if (renderMode == 3) { finalColor = vec4(vec3(snowActive), 1.0); return; }
     if (renderMode == 4) {
-        vec3 mv = vec3(0.1, 0.6, 0.1) * max(1.0 - forestT, 0.0)
-                 + vec3(0.6, 0.6, 0.1) * max(forestT - alpineT, 0.0)
-                 + vec3(0.5, 0.3, 0.1) * max(alpineT - rockT, 0.0)
-                 + vec3(0.5) * rockT * (1.0 - snowCoverage)
-                 + vec3(1.0) * snowCoverage;
-        finalColor = vec4(mv, 1.0); return;
+        vec3 land = mix(vec3(0.1, 0.6, 0.1), vec3(0.6, 0.6, 0.1), forestT);
+        land = mix(land, vec3(0.5, 0.3, 0.1), alpineT);
+        land = mix(land, vec3(0.5), max(rockT, cliff));
+        finalColor = vec4(mix(land, vec3(1.0), snowActive), 1.0);
+        return;
     }
-    if (renderMode == 5) { finalColor = vec4(vec3(max(dot(N, sunDir), 0.0)), 1.0); return; }
-    if (renderMode == 6) { finalColor = vec4(vec3(clamp(1.0 - exp(-fogDensity * dist), 0.0, 1.0)), 1.0); return; }
-
     float NdotL = max(dot(N, sunDir), 0.0);
-    float wrap = NdotL * 0.7 + max(dot(N, sunDir) * 0.5 + 0.5, 0.0) * 0.3;
+    if (renderMode == 5) { finalColor = vec4(vec3(NdotL), 1.0); return; }
 
-    float hemi = N.y * 0.5 + 0.5;
-    vec3 ambient = mix(vec3(0.06, 0.05, 0.04), vec3(0.12, 0.16, 0.22), hemi) * ambientColor;
+    // Increase extinction in low valleys and keep the nearest ridge clear.
+    float avgElev = elevMin + (worldPos.y + camPos.y) * 0.5 * elevScale;
+    float valley = 1.0 - smoothstep(900.0, 5700.0, avgElev);
+    float opticalDepth = fogDensity * max(dist - 18.0, 0.0) * mix(0.50, 2.55, valley);
+    float fogF = enableFog > 0.5 ? min(0.92, 1.0 - exp(-opticalDepth)) : 0.0;
+    if (renderMode == 6) { finalColor = vec4(vec3(fogF), 1.0); return; }
 
-    vec3 litColor = albedo * (ambient + sunColor * wrap);
+    vec3 ambient = ambientColor * mix(vec3(0.19, 0.22, 0.27),
+                                     vec3(0.58, 0.68, 0.88), clamp(N.y, 0.0, 1.0));
+    // Cool diffuse sky fill for shaded foothills. Keep summit highlights intact.
+    ambient += vec3(0.115, 0.145, 0.185) * (1.0 - snowActive)
+               * (0.48 + 0.52 * max(N.y, 0.0)) * (1.0 - 0.72 * NdotL);
+    float direct = max(dot(shadeN, sunDir), 0.0);
+    vec3 litColor = albedo * (ambient + 1.42 * sunColor * direct);
 
     if (snowActive > 0.1) {
         vec3 V = normalize(camPos - worldPos);
         vec3 H = normalize(sunDir + V);
-        float specPow = max(dot(N, H), 0.0);
+        float specPow = max(dot(shadeN, H), 0.0);
         specPow *= specPow; specPow *= specPow;
         specPow *= specPow; specPow *= specPow;
         specPow *= specPow;
         litColor += sunColor * specPow * snowActive * 0.06;
     }
 
-    float glowElev = smoothstep(5000.0, 7500.0, elev);
-    litColor += vec3(0.55, 0.30, 0.12) * glowElev * snowActive * NdotL * 0.08;
-
-    float fogF = 1.0 - exp(-fogDensity * dist);
-    float avgElev = elevMin + (worldPos.y + camPos.y) * 0.5 * elevScale;
-    float heightDensity = exp(-max(avgElev - 1000.0, 0.0) * 0.00025);
-    fogF *= mix(0.6, 1.0, heightDensity);
-
-    vec3 viewDir = normalize(worldPos - camPos);
-    float sunHaze = max(dot(viewDir, sunDir), 0.0);
-    sunHaze = sunHaze * sunHaze * sunHaze * sunHaze * sunHaze * 0.2;
-
-    vec3 scatter = vec3(0.52, 0.63, 0.78);
-    vec3 warmHaze = mix(fogColor, vec3(0.88, 0.78, 0.62), sunHaze);
-    vec3 atmosColor = mix(scatter, warmHaze, 0.4 + sunHaze * 3.0);
-
-    if (enableFog > 0.5) {
-        fogF = clamp(fogF, 0.0, 0.88);
-        litColor = mix(litColor, atmosColor, fogF);
-    }
+    vec3 viewDir = (worldPos - camPos) / max(dist, 0.0001);
+    float forward = max(dot(viewDir, sunDir), 0.0);
+    float halo = forward * forward * forward;
+    vec3 scatter = mix(fogColor * vec3(0.39, 0.54, 0.76),
+                       sunColor * vec3(0.97, 0.91, 0.85), halo * halo);
+    litColor = mix(litColor, scatter, fogF);
 
     if (enableTonemap > 0.5) {
         vec3 x = litColor * 0.9;
