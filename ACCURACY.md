@@ -73,6 +73,16 @@ undefined at the poles. The 89.99° threshold corresponds to p ≈ 1.1 km
 where atan2 noise exceeds the test tolerance. Longitude comparisons
 are excluded for these 10 polar test points.
 
+### Supported height domain
+
+Checked conversions accept heights ≥ -50,000 m (50 km below the ellipsoid).
+This covers all terrestrial terrain, ocean floors, underground facilities,
+and aerospace/orbital applications. Deep-interior-Earth inputs (below -50 km)
+are rejected because geodetic inversion can be non-unique in the ellipsoid's
+evolute zone (which begins at ~-6,335 km). The unchecked APIs accept any
+finite height but provide no uniqueness or convergence guarantees outside
+the supported domain.
+
 ### Important distinction: conversion precision vs real-world accuracy
 
 These numbers measure **numerical conversion precision** — how accurately

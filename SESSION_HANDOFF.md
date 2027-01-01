@@ -435,8 +435,8 @@ Implementation hardening and expanded validation. No new public API.
 
 | File | Change |
 |------|--------|
-| `engine/coordinates.blood` | Validation boundary upgraded from h > -b to exact evolute h > -M(φ); polar comments corrected (geographic ambiguity, not mathematical degeneration); enu_to_geodetic_checked routes through ecef_to_geodetic_checked; added meridional_radius function |
-| `engine/coordinates_tests.blood` | Added 14 polar boundary tests (107 total): ±89.98/89.99/89.990001/89.999/90 for checked API, unchecked pole validity, round-trip, frame-dependence |
+| `engine/coordinates.blood` | Height domain: SUPPORTED_MIN_HEIGHT (-50 km) replaces evolute h > -M(φ); ecef_to_geodetic_checked validates result domain; polar comments corrected; enu_to_geodetic_checked routes through ecef_to_geodetic_checked |
+| `engine/coordinates_tests.blood` | 114 tests: 14 polar boundary + 7 height domain/convergence regression tests (counterexample at ±45°, deep-interior ECEF, near-axis degenerate) |
 | `test_enu_conversions.py` | Expanded from 90 to 1,049 deterministic points (32 tests). Added: seeded sampling across 12 categories, mathematical invariants, full statistics with P95/P99, per-category breakdown |
 | `ACCURACY.md` | Updated ENU section with 1,049-point statistics, invariant table, corrected pm→nm |
 | `docs/PHASE_2_3_DESIGN.md` | Removed unsupported geoid undulation numbers, removed orphaned Lemoine reference |
@@ -460,7 +460,7 @@ Implementation hardening and expanded validation. No new public API.
 | Build coord_query | PASS |
 | Headless terrain (22) | 22/22 PASS |
 | HGT parity (16 readings) | 16/16 PASS |
-| Blood native tests (107) | 107/107 PASS |
+| Blood native tests (114) | 114/114 PASS |
 | Coordinate conversions (18 tests, 184 points) | 18/18 PASS |
 | ENU conversions (32 tests, 1049 points) | 32/32 PASS |
 | hello_terrain graphical smoke test | PASS (3s) |
@@ -479,12 +479,14 @@ Pre-existing: 1 raylib i8080 test failure in raylib-blood dependency (not our co
 
 ### Changes from Phase 2.3B
 
-1. **Validation boundary**: `h > -b` replaced with exact `h > -M(φ)` evolute boundary. M(φ) computation benchmarked at 1.2× N(φ) — not expensive.
-2. **Polar documentation**: Removed inaccurate "degenerate" claims. The rotation matrix is orthonormal at all latitudes (det = +1, orthogonality error < 1e-16). At the poles, East/North orientation is geographically ambiguous (depends on arbitrary longitude), not mathematically singular.
-3. **Convergence safety**: `enu_to_geodetic_checked` now routes through `ecef_to_geodetic_checked` to detect convergence/accuracy failures. The 1m round-trip threshold rejects only degenerate cases (near-axis p < 0.01m, extreme r > 10¹⁶m).
-4. **Unit correction**: 2.13e-14° ≈ 2.4 nm (not pm — factor 1000 error in Phase 2.3B report).
-5. **Geoid claims removed**: Removed unsupported Nepal undulation numbers (-25 to -42m, -28m Everest, ~5-10m seam estimate).
-6. **Test expansion**: 90 → 1,049 deterministic points; 19 → 32 Python tests; 93 → 107 Blood tests.
+1. **Height domain**: `h > -M(φ)` replaced with SUPPORTED_MIN_HEIGHT (-50 km). The evolute boundary h > -M(φ) is insufficient for geodetic inversion uniqueness: at ±45° with h = -N(φ)*(1-e²) ≈ -6346069m, both latitudes satisfy h > -M(φ) but map to the same ECEF point (~30242, 0, 0). The practical -50 km floor covers all terrestrial, oceanic, underground, and orbital applications while rejecting the deep-interior ambiguity zone.
+2. **ECEF→geodetic domain check**: `ecef_to_geodetic_checked` now validates the computed result against the supported domain (3 safety layers: input validation, result domain, round-trip accuracy).
+3. **Polar documentation**: Removed inaccurate "degenerate" claims. The rotation matrix is orthonormal at all latitudes (det = +1, orthogonality error < 1e-16). At the poles, East/North orientation is geographically ambiguous (depends on arbitrary longitude), not mathematically singular.
+4. **Convergence safety**: `enu_to_geodetic_checked` routes through `ecef_to_geodetic_checked`. Iteration exhaustion cannot silently return success — the round-trip check rejects all such cases (verified: near-axis and deep-interior ECEF points all produce round-trip errors > 1m).
+5. **Unit correction**: 2.13e-14° ≈ 2.4 nm (not pm — factor 1000 error in Phase 2.3B report).
+6. **Geoid claims removed**: Removed unsupported Nepal undulation numbers (-25 to -42m, -28m Everest, ~5-10m seam estimate).
+7. **Test expansion**: 90 → 1,049 deterministic points; 19 → 32 Python tests; 93 → 114 Blood tests.
+8. **Third-party failure confirmed**: raylib-blood i8080 test (0 != 512) at `raylib-blood/examples/src/i8080_tests.blood:62` reproduces on the unchanged submodule (commit 37f54ae). Unrelated to our changes.
 
 ## Outstanding Technical Debt
 

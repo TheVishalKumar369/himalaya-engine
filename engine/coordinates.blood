@@ -8,6 +8,13 @@ pub const WGS84_FLATTENING: f64 = 1.0 / 298.257223563
 pub const WGS84_E_SQ: f64 = 0.00669437999014
 pub const WGS84_E_PRIME_SQ: f64 = 0.00673949674228
 
+// Supported height domain for checked conversions (meters).
+// Covers all terrestrial terrain, ocean floors (-11 km), underground
+// facilities, and aerospace/orbital applications. Points deeper than
+// this are inside the Earth where geodetic inversion can be non-unique
+// (the evolute ambiguity zone begins at ~-6335 km).
+pub const SUPPORTED_MIN_HEIGHT: f64 = -50_000.0
+
 pub const COORD_RAD_TO_DEG: f64 = 180.0 / 3.14159265358979323846
 
 // Geodetic coordinate on the WGS84 ellipsoid.
@@ -58,7 +65,7 @@ pub fn coord_validation_message(v: CoordValidation) -> str {
         .Valid => "valid"
         .InvalidLatitude => "latitude must be in [-90, +90] degrees"
         .InvalidLongitude => "longitude must be in [-180, +180] degrees"
-        .InvalidHeight => "height is below -M(phi) evolute boundary"
+        .InvalidHeight => "height is below supported minimum (-50 km)"
         .NonFiniteInput => "coordinate contains NaN or infinity"
         .UndefinedEarthCenter => "ECEF (0,0,0) has no defined geodetic position"
     }
@@ -82,9 +89,9 @@ pub fn ecef_y(c: ECEFCoord) -> f64 { c.y }
 pub fn ecef_z(c: ECEFCoord) -> f64 { c.z }
 
 // Validate geodetic coordinate inputs.
-// Height boundary uses the evolute limit h > -M(φ) where M is the meridional
-// radius of curvature. This is the exact boundary below which the ellipsoid
-// normal is no longer unique. M(equator) = 6335439m, M(pole) = 6399594m.
+// Height must be >= SUPPORTED_MIN_HEIGHT (-50 km). This covers all terrestrial,
+// oceanic, underground, and orbital applications. Deep-interior points where
+// geodetic inversion is non-unique (below ~-6335 km) are rejected.
 pub fn validate_geodetic(lat_deg: f64, lon_deg: f64, height_m: f64) -> CoordValidation {
     if !std.f64.is_finite(lat_deg) || !std.f64.is_finite(lon_deg) || !std.f64.is_finite(height_m) {
         return .NonFiniteInput
@@ -95,9 +102,7 @@ pub fn validate_geodetic(lat_deg: f64, lon_deg: f64, height_m: f64) -> CoordVali
     if lon_deg < -180.0 || lon_deg > 180.0 {
         return .InvalidLongitude
     }
-    let sin_lat = std.f64.sin(lat_deg * DEG_TO_RAD)
-    let m = meridional_radius(sin_lat)
-    if height_m < -m {
+    if height_m < SUPPORTED_MIN_HEIGHT {
         return .InvalidHeight
     }
     .Valid
@@ -261,14 +266,14 @@ pub fn geodetic_to_ecef_checked(lat_deg: f64, lon_deg: f64, height_m: f64) -> EC
 }
 
 // Checked ECEF-to-geodetic conversion.
-// Validates inputs first, fails with a descriptive message on invalid coordinates.
+// Validates inputs, checks result domain, and verifies round-trip accuracy.
 //
-// Verifies result accuracy via round-trip: geodetic_to_ecef(result) must agree
-// with the input ECEF within 1 m. This catches both non-convergence (iteration
-// exhausted) and numerical precision loss (e.g. near-axis height computation).
-// The 1 m threshold is >10⁶× the typical round-trip error for all physically
-// meaningful inputs (surface, aerial, orbital). It rejects only degenerate
-// cases: near-axis surface points (p < 0.01 m) and extreme distances (r > 10¹⁶ m).
+// Three safety layers:
+//   1. Input validation (rejects origin, NaN, Inf)
+//   2. Result domain check (h >= SUPPORTED_MIN_HEIGHT, rejects deep-interior
+//      ECEF points where geodetic inversion may be non-unique)
+//   3. Round-trip accuracy (geodetic_to_ecef(result) within 1 m of input,
+//      catches non-convergence and numerical precision loss)
 pub fn ecef_to_geodetic_checked(x: f64, y: f64, z: f64) -> GeodeticCoord
     fails { CoordError }
 {
@@ -280,13 +285,20 @@ pub fn ecef_to_geodetic_checked(x: f64, y: f64, z: f64) -> GeodeticCoord
         }
     }
     let result = ecef_to_geodetic(ecef_coord(x, y, z))
+    let result_validation = validate_geodetic(result.lat_deg, result.lon_deg, result.height_m)
+    match result_validation {
+        .Valid => {}
+        _ => {
+            fail CoordError { message: "computed position is outside supported domain" }
+        }
+    }
     let verify = geodetic_to_ecef(result)
     let dx = verify.x - x
     let dy = verify.y - y
     let dz = verify.z - z
     let dist_sq = dx * dx + dy * dy + dz * dz
     if dist_sq > 1.0 {
-        fail CoordError { message: "ECEF-to-geodetic iteration did not converge (round-trip error > 1m)" }
+        fail CoordError { message: "ECEF-to-geodetic round-trip error exceeds 1 m" }
     }
     result
 }

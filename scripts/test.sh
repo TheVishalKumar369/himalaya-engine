@@ -79,7 +79,7 @@ rm -f readings.json
 
 echo ""
 echo "=== Stage 6: Blood native tests ==="
-run_check "Coordinate tests (107 tests)" blood test engine/coordinates_tests.blood
+run_check "Coordinate tests (114 tests)" blood test engine/coordinates_tests.blood
 
 echo ""
 echo "=== Stage 7: Coordinate conversion verification ==="

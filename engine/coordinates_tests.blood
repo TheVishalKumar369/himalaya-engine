@@ -62,8 +62,12 @@ test "validate_geodetic rejects longitude < -180" {
     assert validate_geodetic(0.0, -180.001, 0.0) == .InvalidLongitude
 }
 
-test "validate_geodetic rejects height below -semi_minor" {
-    assert validate_geodetic(0.0, 0.0, -6356753.0) == .InvalidHeight
+test "validate_geodetic rejects height below supported minimum" {
+    assert validate_geodetic(0.0, 0.0, -50001.0) == .InvalidHeight
+}
+
+test "validate_geodetic accepts height at supported minimum" {
+    assert validate_geodetic(0.0, 0.0, -50000.0) == .Valid
 }
 
 // --- validate_geodetic: boundary values accepted ---
@@ -857,6 +861,54 @@ test "ecef_to_geodetic_checked succeeds for normal surface point" {
     let geo = try { ecef_to_geodetic_checked(6378137.0, 0.0, 0.0)? }
         catch { CoordError { .. } => { assert false; return } }
     assert std.f64.abs(geodetic_lat(geo)) < 0.001
+}
+
+// --- Height domain: counterexample regression ---
+// At lat=±45°, h = -N(φ)*(1-e²) ≈ -6346069m, both map to ECEF ~(30242, 0, 0).
+// Both satisfy h > -M(φ) but NOT h >= -50000m. The checked API must reject them.
+
+test "validate_geodetic rejects deep-interior counterexample +45" {
+    assert validate_geodetic(45.0, 0.0, -6346069.0) == .InvalidHeight
+}
+
+test "validate_geodetic rejects deep-interior counterexample -45" {
+    assert validate_geodetic(-45.0, 0.0, -6346069.0) == .InvalidHeight
+}
+
+test "geodetic_to_ecef_checked rejects deep-interior +45" {
+    let failed = try {
+        let _ = geodetic_to_ecef_checked(45.0, 0.0, -6346069.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "geodetic_to_ecef_checked rejects deep-interior -45" {
+    let failed = try {
+        let _ = geodetic_to_ecef_checked(-45.0, 0.0, -6346069.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "ecef_to_geodetic_checked rejects deep-interior ECEF" {
+    let failed = try {
+        let _ = ecef_to_geodetic_checked(30242.47, 0.0, 0.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+// --- Convergence exhaustion: near-axis tiny-p ECEF ---
+// Near the polar axis with very small p, Bowring may not converge accurately.
+// The round-trip check must reject such results.
+
+test "ecef_to_geodetic_checked rejects near-axis degenerate" {
+    let failed = try {
+        let _ = ecef_to_geodetic_checked(0.001, 0.0, 0.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
 }
 
 // --- format_enu ---
