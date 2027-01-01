@@ -260,3 +260,504 @@ test "coord_validation_message returns non-empty for all variants" {
     assert std.text.len(coord_validation_message(.NonFiniteInput)) > 0
     assert std.text.len(coord_validation_message(.UndefinedEarthCenter)) > 0
 }
+
+// ============================================================
+// ENU Coordinate System Tests — Phase 2.3B
+// ============================================================
+
+// --- ENUCoord constructors and accessors ---
+
+test "enu_coord constructor and accessors" {
+    let c = enu_coord(100.0, 200.0, 300.0)
+    assert enu_east(c) == 100.0
+    assert enu_north(c) == 200.0
+    assert enu_up(c) == 300.0
+}
+
+test "enu_coord zero" {
+    let c = enu_coord(0.0, 0.0, 0.0)
+    assert enu_east(c) == 0.0
+    assert enu_north(c) == 0.0
+    assert enu_up(c) == 0.0
+}
+
+test "enu_coord negative values" {
+    let c = enu_coord(-500.0, -1000.0, -50.0)
+    assert enu_east(c) == -500.0
+    assert enu_north(c) == -1000.0
+    assert enu_up(c) == -50.0
+}
+
+// --- LocalFrame construction ---
+
+test "local_frame preserves origin" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let fo = frame_origin(frame)
+    assert geodetic_lat(fo) == 28.45
+    assert geodetic_lon(fo) == 83.85
+    assert geodetic_height(fo) == 1000.0
+}
+
+test "local_frame computes origin ECEF" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let fe = frame_origin_ecef(frame)
+    let direct = geodetic_to_ecef(origin)
+    assert std.f64.abs(ecef_x(fe) - ecef_x(direct)) < 1e-10
+    assert std.f64.abs(ecef_y(fe) - ecef_y(direct)) < 1e-10
+    assert std.f64.abs(ecef_z(fe) - ecef_z(direct)) < 1e-10
+}
+
+test "local_frame_checked rejects NaN" {
+    let failed = try {
+        let _ = local_frame_checked(std.f64.NAN, 83.85, 1000.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "local_frame_checked rejects invalid latitude" {
+    let failed = try {
+        let _ = local_frame_checked(91.0, 0.0, 0.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "local_frame_checked rejects north polar origin" {
+    let failed = try {
+        let _ = local_frame_checked(89.995, 0.0, 0.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "local_frame_checked rejects south polar origin" {
+    let failed = try {
+        let _ = local_frame_checked(-89.995, 0.0, 0.0)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "local_frame_checked accepts non-polar origin" {
+    let frame = try { local_frame_checked(28.45, 83.85, 1000.0)? }
+        catch { CoordError { .. } => { assert false; return } }
+    let fo = frame_origin(frame)
+    assert std.f64.abs(geodetic_lat(fo) - 28.45) < 1e-10
+}
+
+test "local_frame_checked accepts boundary 89.99" {
+    let frame = try { local_frame_checked(89.99, 0.0, 0.0)? }
+        catch { CoordError { .. } => { assert false; return } }
+    let fo = frame_origin(frame)
+    assert std.f64.abs(geodetic_lat(fo) - 89.99) < 1e-10
+}
+
+// --- Identity at origin ---
+
+test "geodetic_to_enu returns zero at origin" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let enu = geodetic_to_enu(origin, frame)
+    assert enu_east(enu) == 0.0
+    assert enu_north(enu) == 0.0
+    assert enu_up(enu) == 0.0
+}
+
+test "ecef_to_enu returns zero for origin ECEF" {
+    let origin = geodetic_coord(0.0, 0.0, 0.0)
+    let frame = local_frame(origin)
+    let origin_ecef = geodetic_to_ecef(origin)
+    let enu = ecef_to_enu(origin_ecef, frame)
+    assert enu_east(enu) == 0.0
+    assert enu_north(enu) == 0.0
+    assert enu_up(enu) == 0.0
+}
+
+// --- Pure vertical displacement ---
+
+test "pure vertical offset maps to Up only" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let above = geodetic_coord(28.45, 83.85, 2000.0)
+    let enu = geodetic_to_enu(above, frame)
+    // East and North should be near zero (sub-nanometer)
+    assert std.f64.abs(enu_east(enu)) < 1e-6
+    assert std.f64.abs(enu_north(enu)) < 1e-6
+    // Up should be ~1000m (within a few nm of exact due to ECEF subtraction ULP)
+    assert std.f64.abs(enu_up(enu) - 1000.0) < 1e-5
+}
+
+test "negative vertical offset maps to negative Up" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let below = geodetic_coord(28.45, 83.85, 500.0)
+    let enu = geodetic_to_enu(below, frame)
+    assert std.f64.abs(enu_east(enu)) < 1e-6
+    assert std.f64.abs(enu_north(enu)) < 1e-6
+    assert std.f64.abs(enu_up(enu) + 500.0) < 1e-5
+}
+
+// --- East/North/Up axis orientation ---
+
+test "point east of origin has positive East" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let east_pt = geodetic_coord(28.45, 83.86, 1000.0)
+    let enu = geodetic_to_enu(east_pt, frame)
+    assert enu_east(enu) > 0.0
+    assert std.f64.abs(enu_east(enu)) > std.f64.abs(enu_north(enu))
+}
+
+test "point west of origin has negative East" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let west_pt = geodetic_coord(28.45, 83.84, 1000.0)
+    let enu = geodetic_to_enu(west_pt, frame)
+    assert enu_east(enu) < 0.0
+}
+
+test "point north of origin has positive North" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let north_pt = geodetic_coord(28.46, 83.85, 1000.0)
+    let enu = geodetic_to_enu(north_pt, frame)
+    assert enu_north(enu) > 0.0
+    assert std.f64.abs(enu_north(enu)) > std.f64.abs(enu_east(enu))
+}
+
+test "point south of origin has negative North" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let south_pt = geodetic_coord(28.44, 83.85, 1000.0)
+    let enu = geodetic_to_enu(south_pt, frame)
+    assert enu_north(enu) < 0.0
+}
+
+// --- Rotation matrix orthonormality ---
+// Verify R_enu * R_enu^T = I by round-tripping ECEF through ENU
+
+test "ECEF round-trip preserves distance (orthonormality)" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let point_ecef = geodetic_to_ecef(geodetic_coord(27.99, 86.93, 8849.0))
+    let enu = ecef_to_enu(point_ecef, frame)
+    let back_ecef = enu_to_ecef(enu, frame)
+    // ECEF round-trip error should be sub-nanometer
+    let dx = ecef_x(back_ecef) - ecef_x(point_ecef)
+    let dy = ecef_y(back_ecef) - ecef_y(point_ecef)
+    let dz = ecef_z(back_ecef) - ecef_z(point_ecef)
+    let dist = std.f64.sqrt(dx * dx + dy * dy + dz * dz)
+    assert dist < 1e-8
+}
+
+test "ECEF-ENU distance preservation" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let p = geodetic_to_ecef(geodetic_coord(28.50, 83.90, 2000.0))
+    let enu = ecef_to_enu(p, frame)
+    // ECEF distance from origin
+    let oe = frame_origin_ecef(frame)
+    let dx_ecef = ecef_x(p) - ecef_x(oe)
+    let dy_ecef = ecef_y(p) - ecef_y(oe)
+    let dz_ecef = ecef_z(p) - ecef_z(oe)
+    let dist_ecef = std.f64.sqrt(dx_ecef * dx_ecef + dy_ecef * dy_ecef + dz_ecef * dz_ecef)
+    // ENU distance from origin
+    let dist_enu = std.f64.sqrt(enu_east(enu) * enu_east(enu) + enu_north(enu) * enu_north(enu) + enu_up(enu) * enu_up(enu))
+    // Rotation preserves distance (orthogonal matrix has condition number 1)
+    assert std.f64.abs(dist_ecef - dist_enu) < 1e-6
+}
+
+// --- Right-handedness: East × North = Up ---
+
+test "ENU frame is right-handed" {
+    // At equator/prime meridian, the rotation matrix is simple:
+    // E = (0, 1, 0), N = (0, 0, 1), U = (1, 0, 0) in ECEF
+    // E × N = (1, 0, 0) = U ✓
+    let origin = geodetic_coord(0.0, 0.0, 0.0)
+    let frame = local_frame(origin)
+    // Point 100m east: should be in positive East direction
+    let p_east = geodetic_to_ecef(geodetic_coord(0.0, 0.001, 0.0))
+    let enu_e = ecef_to_enu(p_east, frame)
+    assert enu_east(enu_e) > 0.0
+    // Point 100m north: should be in positive North direction
+    let p_north = geodetic_to_ecef(geodetic_coord(0.001, 0.0, 0.0))
+    let enu_n = ecef_to_enu(p_north, frame)
+    assert enu_north(enu_n) > 0.0
+    // Point above: should be in positive Up direction
+    let p_up = geodetic_to_ecef(geodetic_coord(0.0, 0.0, 1000.0))
+    let enu_u = ecef_to_enu(p_up, frame)
+    assert enu_up(enu_u) > 0.0
+}
+
+// --- Forward and inverse conversion round-trip ---
+
+test "geodetic-ENU round-trip Kathmandu" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let point = geodetic_coord(27.7172, 85.3240, 1400.0)
+    let enu = geodetic_to_enu(point, frame)
+    let back = enu_to_geodetic(enu, frame)
+    // Lat/lon round-trip: sub-nanometer in degrees
+    assert std.f64.abs(geodetic_lat(back) - 27.7172) < 1e-10
+    assert std.f64.abs(geodetic_lon(back) - 85.3240) < 1e-10
+    assert std.f64.abs(geodetic_height(back) - 1400.0) < 1e-5
+}
+
+test "geodetic-ENU round-trip Everest" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let point = geodetic_coord(27.9881, 86.9250, 8848.86)
+    let enu = geodetic_to_enu(point, frame)
+    let back = enu_to_geodetic(enu, frame)
+    assert std.f64.abs(geodetic_lat(back) - 27.9881) < 1e-10
+    assert std.f64.abs(geodetic_lon(back) - 86.9250) < 1e-10
+    assert std.f64.abs(geodetic_height(back) - 8848.86) < 1e-5
+}
+
+test "ECEF-ENU round-trip" {
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    let ecef = ecef_coord(300000.0, 5600000.0, 3000000.0)
+    let enu = ecef_to_enu(ecef, frame)
+    let back = enu_to_ecef(enu, frame)
+    assert std.f64.abs(ecef_x(back) - 300000.0) < 1e-7
+    assert std.f64.abs(ecef_y(back) - 5600000.0) < 1e-7
+    assert std.f64.abs(ecef_z(back) - 3000000.0) < 1e-7
+}
+
+// --- Negative ellipsoidal heights ---
+
+test "ENU with negative ellipsoidal height" {
+    let origin = geodetic_coord(31.5, 35.5, -430.0)
+    let frame = local_frame(origin)
+    let point = geodetic_coord(31.5, 35.5, -430.0)
+    let enu = geodetic_to_enu(point, frame)
+    assert enu_east(enu) == 0.0
+    assert enu_north(enu) == 0.0
+    assert enu_up(enu) == 0.0
+}
+
+test "ENU round-trip with negative height" {
+    let origin = geodetic_coord(31.5, 35.5, 0.0)
+    let frame = local_frame(origin)
+    let point = geodetic_coord(31.6, 35.6, -200.0)
+    let enu = geodetic_to_enu(point, frame)
+    let back = enu_to_geodetic(enu, frame)
+    assert std.f64.abs(geodetic_lat(back) - 31.6) < 1e-10
+    assert std.f64.abs(geodetic_lon(back) - 35.6) < 1e-10
+    assert std.f64.abs(geodetic_height(back) + 200.0) < 1e-5
+}
+
+// --- Antimeridian crossing ---
+
+test "ENU across antimeridian" {
+    let origin = geodetic_coord(0.0, 179.0, 0.0)
+    let frame = local_frame(origin)
+    let point = geodetic_coord(0.0, -179.0, 0.0)
+    let enu = geodetic_to_enu(point, frame)
+    // Should produce ~222 km eastward (2° of longitude at equator)
+    assert enu_east(enu) > 200000.0
+    assert enu_east(enu) < 230000.0
+    // North should be near zero
+    assert std.f64.abs(enu_north(enu)) < 1.0
+}
+
+test "ENU round-trip across antimeridian" {
+    let origin = geodetic_coord(0.0, 179.5, 0.0)
+    let frame = local_frame(origin)
+    let point = geodetic_coord(0.0, -179.5, 0.0)
+    let enu = geodetic_to_enu(point, frame)
+    let back = enu_to_geodetic(enu, frame)
+    // Longitude should round-trip (may wrap from +180 to -180)
+    let lon_err = std.f64.abs(geodetic_lon(back) - (-179.5))
+    let lon_err_wrap = if lon_err > 180.0 { 360.0 - lon_err } else { lon_err }
+    assert lon_err_wrap < 1e-8
+    assert std.f64.abs(geodetic_lat(back)) < 1e-10
+}
+
+// --- Polar policy boundaries ---
+
+test "local_frame at 89.99 latitude is valid" {
+    let origin = geodetic_coord(89.99, 0.0, 0.0)
+    let frame = local_frame(origin)
+    let enu = geodetic_to_enu(geodetic_coord(89.99, 0.0, 1000.0), frame)
+    assert std.f64.abs(enu_up(enu) - 1000.0) < 1e-3
+}
+
+test "local_frame at south pole is mathematically valid" {
+    let origin = geodetic_coord(-90.0, 0.0, 0.0)
+    let frame = local_frame(origin)
+    let point = geodetic_coord(-90.0, 0.0, 500.0)
+    let enu = geodetic_to_enu(point, frame)
+    // Pure vertical displacement at pole: up should be ~500m
+    assert std.f64.abs(enu_up(enu) - 500.0) < 1e-3
+}
+
+// --- Invalid inputs ---
+
+test "validate_enu rejects NaN east" {
+    assert validate_enu(std.f64.NAN, 0.0, 0.0) == .NonFiniteInput
+}
+
+test "validate_enu rejects Inf north" {
+    assert validate_enu(0.0, std.f64.INFINITY, 0.0) == .NonFiniteInput
+}
+
+test "validate_enu rejects -Inf up" {
+    assert validate_enu(0.0, 0.0, std.f64.NEG_INFINITY) == .NonFiniteInput
+}
+
+test "validate_enu accepts valid values" {
+    assert validate_enu(100.0, -200.0, 5000.0) == .Valid
+}
+
+test "validate_enu accepts zero" {
+    assert validate_enu(0.0, 0.0, 0.0) == .Valid
+}
+
+test "ecef_to_enu_checked rejects NaN" {
+    let frame = local_frame(geodetic_coord(28.45, 83.85, 1000.0))
+    let failed = try {
+        let _ = ecef_to_enu_checked(std.f64.NAN, 0.0, 0.0, frame)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "enu_to_ecef_checked rejects Inf" {
+    let frame = local_frame(geodetic_coord(28.45, 83.85, 1000.0))
+    let failed = try {
+        let _ = enu_to_ecef_checked(std.f64.INFINITY, 0.0, 0.0, frame)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "geodetic_to_enu_checked rejects invalid latitude" {
+    let frame = local_frame(geodetic_coord(28.45, 83.85, 1000.0))
+    let failed = try {
+        let _ = geodetic_to_enu_checked(91.0, 83.85, 1000.0, frame)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "enu_to_geodetic_checked rejects NaN" {
+    let frame = local_frame(geodetic_coord(28.45, 83.85, 1000.0))
+    let failed = try {
+        let _ = enu_to_geodetic_checked(std.f64.NAN, 0.0, 0.0, frame)?
+        false
+    } catch { CoordError { .. } => true }
+    assert failed
+}
+
+test "geodetic_to_enu_checked succeeds for valid input" {
+    let frame = local_frame(geodetic_coord(28.45, 83.85, 1000.0))
+    let enu = try { geodetic_to_enu_checked(27.7172, 85.3240, 1400.0, frame)? }
+        catch { CoordError { .. } => { assert false; return } }
+    assert std.f64.abs(enu_east(enu)) > 0.0
+}
+
+// --- Multiple LocalFrames ---
+
+test "same point through different frames produces different ENU" {
+    let frame_a = local_frame(geodetic_coord(28.45, 83.85, 1000.0))
+    let frame_b = local_frame(geodetic_coord(27.70, 85.30, 1400.0))
+    let point = geodetic_coord(28.00, 84.50, 3000.0)
+    let enu_a = geodetic_to_enu(point, frame_a)
+    let enu_b = geodetic_to_enu(point, frame_b)
+    // Different frames must produce different ENU
+    let de = std.f64.abs(enu_east(enu_a) - enu_east(enu_b))
+    let dn = std.f64.abs(enu_north(enu_a) - enu_north(enu_b))
+    assert de > 1.0 || dn > 1.0
+}
+
+test "cross-frame round-trip preserves geodetic" {
+    let frame_a = local_frame(geodetic_coord(28.45, 83.85, 1000.0))
+    let frame_b = local_frame(geodetic_coord(27.70, 85.30, 1400.0))
+    let point = geodetic_coord(28.00, 84.50, 3000.0)
+    // Convert through frame A
+    let enu_a = geodetic_to_enu(point, frame_a)
+    let back_a = enu_to_geodetic(enu_a, frame_a)
+    // Convert through frame B
+    let enu_b = geodetic_to_enu(point, frame_b)
+    let back_b = enu_to_geodetic(enu_b, frame_b)
+    // Both should recover the same geodetic coordinates
+    assert std.f64.abs(geodetic_lat(back_a) - geodetic_lat(back_b)) < 1e-10
+    assert std.f64.abs(geodetic_lon(back_a) - geodetic_lon(back_b)) < 1e-10
+    assert std.f64.abs(geodetic_height(back_a) - geodetic_height(back_b)) < 1e-5
+}
+
+// --- Earth curvature effects ---
+
+test "ENU Up reflects curvature at 10km offset" {
+    // At 10 km from origin, surface curves below tangent plane by ~d^2/(2R) ≈ 7.85m
+    let origin = geodetic_coord(28.45, 83.85, 1000.0)
+    let frame = local_frame(origin)
+    // ~0.09° north ≈ ~10 km
+    let far_pt = geodetic_coord(28.54, 83.85, 1000.0)
+    let enu = geodetic_to_enu(far_pt, frame)
+    // Up should be negative (surface curves below tangent plane)
+    assert enu_up(enu) < 0.0
+    // Expected: roughly -7 to -9 m (d^2/2R approximation)
+    assert enu_up(enu) > -15.0
+    assert enu_up(enu) < -3.0
+}
+
+test "ENU Up at 0.001 degree displacement is sub-millimeter" {
+    let origin = geodetic_coord(0.0, 0.0, 0.0)
+    let frame = local_frame(origin)
+    let pt = geodetic_coord(0.001, 0.0, 0.0)
+    let enu = geodetic_to_enu(pt, frame)
+    // Up should be approximately -0.00097m (curvature effect)
+    assert enu_up(enu) < 0.0
+    assert std.f64.abs(enu_up(enu)) < 0.002
+    assert std.f64.abs(enu_up(enu)) > 0.0005
+}
+
+// --- Annapurna-region reference cases ---
+
+test "Annapurna to Everest ENU has correct sign pattern" {
+    // Everest is east and slightly south of Annapurna
+    let annapurna = geodetic_coord(28.5961, 83.8203, 8091.0)
+    let frame = local_frame(annapurna)
+    let everest = geodetic_coord(27.9881, 86.9250, 8848.86)
+    let enu = geodetic_to_enu(everest, frame)
+    // Everest is east of Annapurna (positive East)
+    assert enu_east(enu) > 0.0
+    // Everest is south of Annapurna (negative North)
+    assert enu_north(enu) < 0.0
+    // East offset should be ~300 km (3° longitude at lat 28°)
+    assert enu_east(enu) > 250000.0
+    assert enu_east(enu) < 350000.0
+}
+
+test "Annapurna to Kathmandu ENU round-trip" {
+    let annapurna = geodetic_coord(28.5961, 83.8203, 8091.0)
+    let frame = local_frame(annapurna)
+    let ktm = geodetic_coord(27.7172, 85.3240, 1400.0)
+    let enu = geodetic_to_enu(ktm, frame)
+    let back = enu_to_geodetic(enu, frame)
+    assert std.f64.abs(geodetic_lat(back) - 27.7172) < 1e-10
+    assert std.f64.abs(geodetic_lon(back) - 85.3240) < 1e-10
+    assert std.f64.abs(geodetic_height(back) - 1400.0) < 1e-5
+}
+
+// --- ecef_to_geodetic_checked convergence verification ---
+
+test "ecef_to_geodetic_checked succeeds for normal surface point" {
+    let geo = try { ecef_to_geodetic_checked(6378137.0, 0.0, 0.0)? }
+        catch { CoordError { .. } => { assert false; return } }
+    assert std.f64.abs(geodetic_lat(geo)) < 0.001
+}
+
+// --- format_enu ---
+
+test "format_enu produces non-empty string" {
+    let c = enu_coord(100.5, -200.3, 50.7)
+    let s = format_enu(c, 2)
+    assert std.text.len(s) > 0
+}

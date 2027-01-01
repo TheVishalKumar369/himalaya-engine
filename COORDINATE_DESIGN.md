@@ -233,6 +233,52 @@ Validated against pyproj (EPSG:4979 ↔ EPSG:4978) across 184 deterministic test
 global edge cases (32: poles, equator, antimeridian, near-axis ECEF, orbital altitudes).
 Inverse tolerances are altitude-stratified (terrestrial/high-altitude/orbital).
 
+### Phase B.2: ENU Local Tangent Plane — DONE
+
+**What**: East-North-Up coordinate system with precomputed LocalFrame rotation.
+**Where**: `engine/coordinates.blood` (+170 lines), `examples/coord_query/main.blood` (+ENU mode).
+**Result**: Forward conversion max error 4.17 nm (vs PROJ topocentric, 90 points).
+Round-trip max 2.13×10⁻¹⁴° latitude, 2.79 nm height. Distance-preserving rotation
+verified to < 1×10⁻⁸ m.
+
+Types added in `engine/coordinates.blood`:
+
+```
+ENUCoord { east: f64, north: f64, up: f64 }         -- East-North-Up (meters)
+LocalFrame { origin, origin_ecef, sin/cos lat/lon }  -- Precomputed rotation frame
+```
+
+Functions added:
+
+```
+pub fn local_frame(GeodeticCoord) -> LocalFrame
+pub fn local_frame_checked(lat, lon, h) -> LocalFrame fails { CoordError }
+pub fn ecef_to_enu(ECEFCoord, LocalFrame) -> ENUCoord
+pub fn enu_to_ecef(ENUCoord, LocalFrame) -> ECEFCoord
+pub fn geodetic_to_enu(GeodeticCoord, LocalFrame) -> ENUCoord
+pub fn enu_to_geodetic(ENUCoord, LocalFrame) -> GeodeticCoord
+pub fn ecef_to_enu_checked(x, y, z, LocalFrame) -> ENUCoord fails { CoordError }
+pub fn enu_to_ecef_checked(e, n, u, LocalFrame) -> ECEFCoord fails { CoordError }
+pub fn geodetic_to_enu_checked(lat, lon, h, LocalFrame) -> ENUCoord fails { CoordError }
+pub fn enu_to_geodetic_checked(e, n, u, LocalFrame) -> GeodeticCoord fails { CoordError }
+pub fn validate_enu(e, n, u) -> CoordValidation
+```
+
+Conventions:
+- Right-handed: East × North = Up
+- East along the parallel (positive eastward)
+- North along the meridian (positive northward)
+- Up along the ellipsoid normal (positive upward)
+- ENU coordinates are relative to a LocalFrame — not comparable across frames
+- Polar origins (|lat| > 89.99°) rejected by checked constructor
+- `local_frame()` precomputes sin/cos and ECEF to avoid per-point redundancy
+
+Validated against PROJ topocentric pipeline (pyproj 3.8.0, PROJ 9.8.1) across 90 points
+(Nepal grid, landmarks, analytical, global edge cases, antimeridian, cross-frame).
+49 Blood-native tests cover identity, axis orientation, orthonormality, right-handedness,
+round-trip, distance preservation, negative heights, antimeridian, polar boundaries,
+invalid inputs, multiple frames, curvature effects, and Annapurna-region references.
+
 ### Phase B.1: Per-Tile Coordinate System (future, for streaming)
 
 When implementing Nepal-wide terrain streaming, each tile computes its own

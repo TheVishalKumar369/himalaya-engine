@@ -295,14 +295,144 @@ This is inherent to the coordinate system (latitude is undefined at
 Earth's center) and not a code defect. All physically meaningful ECEF
 points (surface ± any realistic altitude) convert correctly.
 
+## Phase 2.3B — ENU Local Tangent Plane Core (COMPLETE)
+
+### What Changed
+
+Native ENU (East-North-Up) local tangent plane coordinate system. LocalFrame
+precomputes origin rotation matrix; conversions compose geodetic↔ECEF with the
+ENU rotation. Checked variants validate inputs and detect convergence failure.
+Independently verified against PROJ topocentric pipeline (pyproj 3.8.0, PROJ 9.8.1).
+
+| File | Change |
+|------|--------|
+| `docs/PHASE_2_3_DESIGN.md` | Corrected: ULP calculation (0.93nm not 1.4nm), validation boundary (equator not poles), unconverged iteration policy, geoid seam qualification |
+| `engine/coordinates.blood` | New: ENUCoord, LocalFrame, 6 conversion functions, 4 checked variants, validate_enu, format_enu; Modified: ecef_to_geodetic_checked convergence verification via round-trip |
+| `engine/coordinates_tests.blood` | Added 49 ENU tests (total now 93): identity, axes, orthonormality, round-trips, curvature, antimeridian, polar, invalid inputs, multi-frame, Annapurna references |
+| `examples/coord_query/main.blood` | Extended with `--enu` mode for ENU conversion testing |
+| `test_enu_conversions.py` | New: 19 tests, 90 points verified against PROJ topocentric pipeline |
+| `scripts/test.sh` | Added Stage 8: ENU conversion verification |
+| `ARCHITECTURE.md` | Added ENUCoord to coordinate systems, ENU subsection |
+| `COORDINATE_DESIGN.md` | Added Phase B.2: ENU Local Tangent Plane section |
+| `ACCURACY.md` | Added ENU accuracy measurements |
+| `docs/V0_2_DEVELOPMENT_PLAN.md` | Updated status: Phase 2.3B COMPLETE |
+
+### Public API Additions
+
+```
+// Types
+ENUCoord          — east, north, up in meters (right-handed)
+LocalFrame        — precomputed origin + rotation (sin/cos lat/lon, origin ECEF)
+
+// Constructors & Accessors
+enu_coord(e, n, u) -> ENUCoord
+enu_east(c) -> f64
+enu_north(c) -> f64
+enu_up(c) -> f64
+local_frame(origin: GeodeticCoord) -> LocalFrame
+local_frame_checked(lat, lon, h) -> LocalFrame fails { CoordError }
+frame_origin(f) -> GeodeticCoord
+frame_origin_ecef(f) -> ECEFCoord
+
+// Conversions
+ecef_to_enu(point: ECEFCoord, frame: LocalFrame) -> ENUCoord
+enu_to_ecef(point: ENUCoord, frame: LocalFrame) -> ECEFCoord
+geodetic_to_enu(point: GeodeticCoord, frame: LocalFrame) -> ENUCoord
+enu_to_geodetic(point: ENUCoord, frame: LocalFrame) -> GeodeticCoord
+
+// Checked Variants (fails { CoordError })
+ecef_to_enu_checked(x, y, z, frame) -> ENUCoord
+enu_to_ecef_checked(e, n, u, frame) -> ECEFCoord
+geodetic_to_enu_checked(lat, lon, h, frame) -> ENUCoord
+enu_to_geodetic_checked(e, n, u, frame) -> GeodeticCoord
+
+// Utilities
+validate_enu(c) -> CoordValidation
+format_enu(c) -> [256]u8
+```
+
+### Mathematical Implementation
+
+**Rotation matrix R_enu** (orthonormal, det = +1):
+```
+R = [ -sin_lon,           cos_lon,          0        ]
+    [ -sin_lat*cos_lon,  -sin_lat*sin_lon,  cos_lat  ]
+    [  cos_lat*cos_lon,   cos_lat*sin_lon,  sin_lat  ]
+```
+
+**Forward**: `enu = R × (ecef_point - ecef_origin)`
+**Inverse**: `ecef_point = Rᵀ × enu + ecef_origin` (R⁻¹ = Rᵀ for orthonormal R)
+
+**Convergence verification**: `ecef_to_geodetic_checked()` round-trips the result
+back through `geodetic_to_ecef()` and fails if 3D distance exceeds 1m.
+
+**Polar policy**: `local_frame_checked` rejects |lat| > 89.99° where East/North
+directions degenerate. Unchecked `local_frame` allows all latitudes.
+
+### Verification Results (Phase 2.3B)
+
+| Stage | Result |
+|-------|--------|
+| Blood type check | PASS |
+| test_reference (9 tests) | 9/9 PASS |
+| test_process_terrain (12 tests) | 12/12 PASS |
+| test_validation (41 tests) | 41/41 PASS |
+| test_scientific_evidence (22 tests) | 22/22 PASS |
+| Build nepal_viewer | PASS |
+| Build hgt_query | PASS |
+| Build hello_terrain | PASS |
+| Build terrain_info | PASS |
+| Build coord_query | PASS |
+| Headless terrain tests (22 tests) | 22/22 PASS |
+| HGT parity check (16 readings) | 16/16 PASS |
+| Blood native tests (93 tests) | 93/93 PASS |
+| Coordinate conversions (18 tests, 184 points) | 18/18 PASS |
+| ENU conversions (19 tests, 90 points) | 19/19 PASS |
+| **Total** | **15/15 stages, 0 failures** |
+
+### Numerical Results — ENU vs PROJ Topocentric
+
+#### Forward (geodetic → ENU): 90 points across Nepal grid, landmarks, global edge cases
+
+| Metric | Max | Mean | RMS |
+|---|---|---|---|
+| 3D error | 4.17×10⁻⁹ m (4.17 nm) | — | — |
+| East | 9.31×10⁻¹⁰ m | — | — |
+| North | 3.73×10⁻⁹ m | — | — |
+| Up | 1.88×10⁻⁹ m | — | — |
+
+#### Round-trip (geodetic → ENU → geodetic)
+
+| Metric | Max | Mean |
+|---|---|---|
+| Latitude | 2.13×10⁻¹⁴° (~2.4 pm) | — |
+| Longitude | 1.42×10⁻¹⁴° | — |
+| Height | 2.79×10⁻⁹ m (~2.8 nm) | — |
+
+All errors well within IEEE 754 double-precision limits. Forward 3D error
+(4.17 nm) is ~4.5× the unit ULP of 0.93 nm, consistent with 3 rotated
+multiply-add operations.
+
+### Design Document Corrections (committed separately)
+
+1. **ULP calculation**: `math.ulp(6400000.0) = 2⁻³⁰ ≈ 0.93 nm`, not the
+   previously stated 1.4nm (which is the relative-error bound x × 2⁻⁵²)
+2. **Validation boundary**: h > -b vs h > -M(φ) gap is at the **equator**
+   (21,313m gap), not the poles (42,841m margin). Table added.
+3. **Unconverged iteration**: Checked API round-trip verification added
+4. **Geoid seam mismatch**: Qualified as **unverified** estimate
+5. **Frame dependence**: Clarified different LocalFrames → different ENU
+6. **Curvature test values**: Corrected from "negligible" to -0.97mm at 0.001°
+
 ## Outstanding Technical Debt
 
 - hgt_query hardcodes N28E083 tile path
 - 15-parameter shader update function (should be a struct)
+- Validation boundary h > -b allows invalid altitudes near equator (~21km gap)
 
 ## Next Planned Milestone
 
-Phase 2.3: ENU conversion and floating-origin rendering.
+Phase 2.3C: ENU validation and distance functions.
 See `docs/V0_2_DEVELOPMENT_PLAN.md` for full plan.
 
 ## Do Not
@@ -312,4 +442,4 @@ See `docs/V0_2_DEVELOPMENT_PLAN.md` for full plan.
 - Use cloud services
 - Copy private game assets
 - Force-push
-- Begin Phase 2.3 without explicit instruction
+- Begin Phase 2.3C without explicit instruction

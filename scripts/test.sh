@@ -86,6 +86,10 @@ echo "=== Stage 7: Coordinate conversion verification ==="
 run_check "Coordinate conversions (18 tests, 180 valid + 4 invalid)" "$PYPROJ_PYTHON" -m unittest test_coordinate_conversions -v
 
 echo ""
+echo "=== Stage 8: ENU conversion verification ==="
+run_check "ENU conversions (19 tests, 90 points)" "$PYPROJ_PYTHON" -m unittest test_enu_conversions -v
+
+echo ""
 echo "=========================================="
 echo " Results: $PASS/$TOTAL passed, $FAIL failed"
 echo "=========================================="

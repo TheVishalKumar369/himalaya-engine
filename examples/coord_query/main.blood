@@ -2,38 +2,40 @@ namespace coord_query
 
 // Headless coordinate conversion query tool.
 //
-// Reads a JSON file of test points, runs geodetic-to-ECEF and
-// ECEF-to-geodetic conversions, and writes results to a JSON file
-// for independent validation against pyproj.
-//
-// Usage:
+// Modes:
 //   coord_query <input.json> <output.json>
+//     Geodetic ↔ ECEF mode (original).
+//     Input:  [{"lat": ..., "lon": ..., "h": ...}, ...]
+//     Output: [{..., "ecef_x/y/z": ..., "inv_lat/lon/h": ..., "valid": ...}, ...]
 //
-// Input JSON format (array of objects):
-//   [{"lat": 27.9881, "lon": 86.9250, "h": 8848.86}, ...]
-//
-// Output JSON format (array of objects):
-//   [{"lat": ..., "lon": ..., "h": ...,
-//     "ecef_x": ..., "ecef_y": ..., "ecef_z": ...,
-//     "inv_lat": ..., "inv_lon": ..., "inv_h": ...,
-//     "valid": true/false, "error": "..."}, ...]
+//   coord_query --enu <input.json> <output.json>
+//     Geodetic → ENU → Geodetic mode.
+//     Input:  [{"origin_lat": ..., "origin_lon": ..., "origin_h": ...,
+//               "lat": ..., "lon": ..., "h": ...}, ...]
+//     Output: [{..., "enu_east/north/up": ..., "inv_lat/lon/h": ..., "valid": ...}, ...]
 
 pub fn main() {
     provide { std.sys.Host } {
         let args = std.os.args()
         if args.len() < 2 {
-            std.sys.Stdio.eprintln("Usage: coord_query <input.json> <output.json>")
+            std.sys.Stdio.eprintln("Usage: coord_query [--enu] <input.json> <output.json>")
             std.sys.Stdio.eprintln("")
-            std.sys.Stdio.eprintln("Converts geodetic coordinates to ECEF and back.")
-            std.sys.Stdio.eprintln("Input: JSON array of {lat, lon, h} objects.")
-            std.sys.Stdio.eprintln("Output: JSON with forward, inverse, and validation results.")
+            std.sys.Stdio.eprintln("Default mode: geodetic <-> ECEF conversion.")
+            std.sys.Stdio.eprintln("  --enu mode: geodetic -> ENU -> geodetic conversion.")
+            std.sys.Stdio.eprintln("Input: JSON array of objects (see source for format).")
             return
         }
 
-        let input_path = args[0]
-        let output_path = args[1]
+        let enu_mode = args.len() >= 3
+        let input_path = if enu_mode { args[1] } else { args[0] }
+        let output_path = if enu_mode { args[2] } else { args[1] }
 
         std.sys.Stdio.eprintln("=== HIMALAYA Engine — Coordinate Query ===")
+        if enu_mode {
+            std.sys.Stdio.eprintln("Mode: ENU (geodetic -> ENU -> geodetic)")
+        } else {
+            std.sys.Stdio.eprintln("Mode: ECEF (geodetic -> ECEF -> geodetic)")
+        }
         std.sys.Stdio.eprintln("")
 
         let raw = try { std.sys.Fs.read(input_path)? } catch {
@@ -66,7 +68,11 @@ pub fn main() {
         let elems = root.elems()
         while elems.next(root) is .Some(item) {
             count += 1
-            process_point(item, mut out)
+            if enu_mode {
+                process_enu_point(item, mut out)
+            } else {
+                process_point(item, mut out)
+            }
         }
 
         out.end_array()
@@ -193,5 +199,127 @@ priv fn write_error(mut out: std.json.Writer, msg: str) {
     out.bool(false)
     out.key("error")
     out.str(msg)
+    out.end_object()
+}
+
+priv fn process_enu_point(item: std.json.DocNode, mut out: std.json.Writer) {
+    let origin_lat_node = match item.get("origin_lat") {
+        .Some(n) => n
+        .None => { write_error(mut out, "missing origin_lat field"); return }
+    }
+    let origin_lat = match origin_lat_node.as_f64() {
+        .Some(v) => v
+        .None => { write_error(mut out, "origin_lat is not a number"); return }
+    }
+    let origin_lon_node = match item.get("origin_lon") {
+        .Some(n) => n
+        .None => { write_error(mut out, "missing origin_lon field"); return }
+    }
+    let origin_lon = match origin_lon_node.as_f64() {
+        .Some(v) => v
+        .None => { write_error(mut out, "origin_lon is not a number"); return }
+    }
+    let origin_h_node = match item.get("origin_h") {
+        .Some(n) => n
+        .None => { write_error(mut out, "missing origin_h field"); return }
+    }
+    let origin_h = match origin_h_node.as_f64() {
+        .Some(v) => v
+        .None => { write_error(mut out, "origin_h is not a number"); return }
+    }
+    let lat_node = match item.get("lat") {
+        .Some(n) => n
+        .None => { write_error(mut out, "missing lat field"); return }
+    }
+    let lat = match lat_node.as_f64() {
+        .Some(v) => v
+        .None => { write_error(mut out, "lat is not a number"); return }
+    }
+    let lon_node = match item.get("lon") {
+        .Some(n) => n
+        .None => { write_error(mut out, "missing lon field"); return }
+    }
+    let lon = match lon_node.as_f64() {
+        .Some(v) => v
+        .None => { write_error(mut out, "lon is not a number"); return }
+    }
+    let h_node = match item.get("h") {
+        .Some(n) => n
+        .None => { write_error(mut out, "missing h field"); return }
+    }
+    let h = match h_node.as_f64() {
+        .Some(v) => v
+        .None => { write_error(mut out, "h is not a number"); return }
+    }
+
+    let origin_val = himalaya_engine.validate_geodetic(origin_lat, origin_lon, origin_h)
+    match origin_val {
+        .Valid => {}
+        _ => {
+            let msg = himalaya_engine.coord_validation_message(origin_val)
+            out.begin_object()
+            out.key("valid")
+            out.bool(false)
+            out.key("error")
+            out.str("invalid origin: $msg")
+            out.end_object()
+            return
+        }
+    }
+
+    let point_val = himalaya_engine.validate_geodetic(lat, lon, h)
+    match point_val {
+        .Valid => {}
+        _ => {
+            let msg = himalaya_engine.coord_validation_message(point_val)
+            out.begin_object()
+            out.key("lat")
+            out.f64(lat)
+            out.key("lon")
+            out.f64(lon)
+            out.key("h")
+            out.f64(h)
+            out.key("valid")
+            out.bool(false)
+            out.key("error")
+            out.str(msg)
+            out.end_object()
+            return
+        }
+    }
+
+    let origin = himalaya_engine.geodetic_coord(origin_lat, origin_lon, origin_h)
+    let frame = himalaya_engine.local_frame(origin)
+    let point = himalaya_engine.geodetic_coord(lat, lon, h)
+    let enu = himalaya_engine.geodetic_to_enu(point, frame)
+    let back = himalaya_engine.enu_to_geodetic(enu, frame)
+
+    out.begin_object()
+    out.key("origin_lat")
+    out.f64(origin_lat)
+    out.key("origin_lon")
+    out.f64(origin_lon)
+    out.key("origin_h")
+    out.f64(origin_h)
+    out.key("lat")
+    out.f64(lat)
+    out.key("lon")
+    out.f64(lon)
+    out.key("h")
+    out.f64(h)
+    out.key("enu_east")
+    out.f64(himalaya_engine.enu_east(enu))
+    out.key("enu_north")
+    out.f64(himalaya_engine.enu_north(enu))
+    out.key("enu_up")
+    out.f64(himalaya_engine.enu_up(enu))
+    out.key("inv_lat")
+    out.f64(himalaya_engine.geodetic_lat(back))
+    out.key("inv_lon")
+    out.f64(himalaya_engine.geodetic_lon(back))
+    out.key("inv_h")
+    out.f64(himalaya_engine.geodetic_height(back))
+    out.key("valid")
+    out.bool(true)
     out.end_object()
 }

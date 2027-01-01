@@ -117,6 +117,7 @@ The heightmap is divided into a grid of chunks (default 4x4 = 16 chunks):
 |---|---|---|
 | Geodetic (lat/lon/h, WGS84) | `GeodeticCoord` (f64) | Scientific coordinates, conversions |
 | ECEF (x/y/z, meters) | `ECEFCoord` (f64) | Datum transformations, intermediate |
+| ENU (east/north/up, meters) | `ENUCoord` (f64) via `LocalFrame` | Local tangent plane, future rendering basis |
 | Geographic (lat/lon, WGS84) | `GeoCoord` / `GeoBounds` (f64) | Source data, user display, queries |
 | World (x, y, z in engine units) | f32 | Rendering, camera, picking |
 | Heightmap pixel (row, col) | u64 | Internal terrain sampling |
@@ -131,7 +132,22 @@ The heightmap is divided into a grid of chunks (default 4x4 = 16 chunks):
   - Polar special case: handles x=0, y=0 without division by zero
 - Validation: `validate_geodetic()` / `validate_ecef()` reject NaN/Inf/out-of-range
 - Checked variants: `geodetic_to_ecef_checked()` / `ecef_to_geodetic_checked()` fail with `CoordError`
+  - `ecef_to_geodetic_checked()` verifies convergence via round-trip (fails if error > 1m)
 - Height is explicitly ellipsoidal. SRTM heights are orthometric (EGM96). No silent conversion.
+
+### ENU Local Tangent Plane (coordinates.blood — Phase 2.3B)
+
+- `ENUCoord`: east/north/up in meters, right-handed (East × North = Up)
+- `LocalFrame`: precomputed rotation matrix anchored at a geodetic origin
+  - Stores sin/cos of origin lat/lon and the origin's ECEF position
+  - Reuses these for all points converted through the same frame
+- Conversions: `geodetic_to_enu()`, `enu_to_geodetic()`, `ecef_to_enu()`, `enu_to_ecef()`
+- Checked variants: all four conversions have `_checked()` variants with input validation
+- `local_frame_checked()` rejects polar origins (|lat| > 89.99°) and invalid coordinates
+- ENU coordinates are frame-relative: different LocalFrames produce different ENU for the same point
+- Vertical axis follows the ellipsoid normal, not the geoid or gravity vector
+- Forward error vs PROJ topocentric: max 4.17 nm (90 points)
+- Round-trip: max 2.13×10⁻¹⁴° latitude, max 2.79 nm height
 
 ### Equirectangular projection (geospatial.blood → terrain.blood)
 

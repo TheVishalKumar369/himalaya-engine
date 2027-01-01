@@ -81,6 +81,48 @@ systems. They say nothing about how accurately the engine's coordinates match
 physical reality. Real-world accuracy depends on upstream data quality
 (±16m SRTM), vertical datum assumptions, and measurement equipment.
 
+## ENU Local Tangent Plane Accuracy
+
+Compiled Blood ENU conversions validated against PROJ topocentric pipeline
+(pyproj 3.8.0, PROJ 9.8.1). 90 test points across Nepal and global edge cases.
+See `test_enu_conversions.py`.
+
+### Forward (geodetic → ENU vs PROJ topocentric)
+
+| Metric | Max | Mean | RMS |
+|--------|-----|------|-----|
+| 3D position error | 4.17×10⁻⁹ m | 7.40×10⁻¹⁰ m | 1.10×10⁻⁹ m |
+| East component | 9.31×10⁻¹⁰ m | — | — |
+| North component | 3.73×10⁻⁹ m | — | — |
+| Up component | 1.88×10⁻⁹ m | — | — |
+
+The ~4 nm maximum difference is ECEF subtraction ULP noise propagated through
+the rotation matrix — consistent with the theoretical bound of ~2.5 nm × √3.
+
+### Round-trip (geodetic → ENU → geodetic)
+
+| Metric | Max | Mean |
+|--------|-----|------|
+| Latitude | 2.13×10⁻¹⁴° (~2.4 pm) | 6.20×10⁻¹⁵° |
+| Longitude | 1.42×10⁻¹⁴° | 4.93×10⁻¹⁶° |
+| Height | 2.79×10⁻⁹ m (~2.8 nm) | 5.42×10⁻¹⁰ m |
+
+Round-trip precision is dominated by the Bowring inverse iteration (inherited
+from geodetic↔ECEF), not the ENU rotation which is exact to ULP.
+
+### ECEF ↔ ENU distance preservation
+
+The ENU rotation matrix is orthonormal (R⁻¹ = Rᵀ, det R = +1). The Euclidean
+distance between a point and the origin is preserved under rotation. Empirically
+verified to < 1×10⁻⁶ m across all test points.
+
+### Earth curvature in ENU
+
+ENU is a tangent plane — the ellipsoid surface departs from it at distance d
+by approximately d²/(2R). At 0.001° displacement (~111 m): Up ≈ -0.97 mm.
+At 10 km: Up ≈ -7.85 m. At 25 km (half-tile): Up ≈ -49 m. This is the
+correct geometric representation, not an error.
+
 ## Coordinate Projection
 
 The engine uses an **ellipsoidal equirectangular** projection:

@@ -1,6 +1,6 @@
 # HIMALAYA Engine v0.2.0 Development Plan
 
-**Status:** Phase 2.1 COMPLETE — Phases 2.2+ planned
+**Status:** Phase 2.3B (ENU Core) COMPLETE — Phase 2.3C validation planned
 **Prerequisite:** v0.1.0-alpha merged and tagged (done)
 
 ## Theme: Coordinate System Foundation + Headless Decoupling
@@ -138,9 +138,9 @@ For regions larger than ~50km, f32 vertex positions lose sub-meter precision. Ne
 ## Implementation Order
 
 1. **Headless I/O decoupling** — ~~prerequisite for clean testing~~ **DONE (Phase 2.1)**
-2. **Coordinate types and geodetic-ECEF conversion** — foundational
-3. **ENU conversion** — needed for camera-relative rendering
-4. **PROJ validation suite** — before proceeding further
+2. **Coordinate types and geodetic-ECEF conversion** — **DONE (Phase 2.2)**
+3. **ENU conversion** — **DONE (Phase 2.3B)** — LocalFrame-based, validated vs PROJ topocentric
+4. **PROJ validation suite** — **DONE** — 184+90 test points, altitude-stratified tolerances
 5. **Camera-relative floating-origin** — enables large regions
 6. **Multi-tile loading** — uses all of the above
 7. **Vertical datum handling** — only if new elevation sources added

@@ -250,6 +250,8 @@ pub fn geodetic_to_ecef_checked(lat_deg: f64, lon_deg: f64, height_m: f64) -> EC
 
 // Checked ECEF-to-geodetic conversion.
 // Validates inputs first, fails with a descriptive message on invalid coordinates.
+// Verifies convergence via round-trip: if the forward conversion of the result
+// differs from the input by more than 1 m, the iteration did not converge.
 pub fn ecef_to_geodetic_checked(x: f64, y: f64, z: f64) -> GeodeticCoord
     fails { CoordError }
 {
@@ -260,7 +262,16 @@ pub fn ecef_to_geodetic_checked(x: f64, y: f64, z: f64) -> GeodeticCoord
             fail CoordError { message: coord_validation_message(validation) }
         }
     }
-    ecef_to_geodetic(ecef_coord(x, y, z))
+    let result = ecef_to_geodetic(ecef_coord(x, y, z))
+    let verify = geodetic_to_ecef(result)
+    let dx = verify.x - x
+    let dy = verify.y - y
+    let dz = verify.z - z
+    let dist_sq = dx * dx + dy * dy + dz * dz
+    if dist_sq > 1.0 {
+        fail CoordError { message: "ECEF-to-geodetic iteration did not converge (round-trip error > 1m)" }
+    }
+    result
 }
 
 pub struct CoordError {
@@ -283,4 +294,205 @@ pub fn format_geodetic(c: GeodeticCoord, decimals: u64) -> str {
     let lon_s = format_lon(c.lon_deg, decimals)
     let h_s = std.text.fmt_f64_fixed_ties_even(c.height_m, decimals)
     "${lat_s}, ${lon_s}, ${h_s}m ellipsoidal"
+}
+
+// ============================================================
+// East-North-Up (ENU) Local Tangent Plane — Phase 2.3B
+// ============================================================
+
+// East-North-Up local tangent plane coordinate.
+//
+// Axis conventions (right-handed, meters):
+//   east  — positive eastward (along the parallel)
+//   north — positive northward (along the meridian)
+//   up    — positive upward (along the ellipsoid normal)
+//
+// All values in meters, relative to a LocalFrame origin.
+// The ENU plane is tangent to the WGS84 ellipsoid at the origin.
+// ENU coordinates from different LocalFrames are not comparable.
+@derive(Copy)
+pub struct ENUCoord {
+    east: f64
+    north: f64
+    up: f64
+}
+
+// A local tangent frame anchored at a geodetic origin on the WGS84 ellipsoid.
+//
+// Precomputes the ECEF position and trigonometric terms of the rotation
+// matrix to avoid redundant computation when converting many points
+// through the same frame. The rotation matrix is orthonormal for all
+// (phi, lambda), including at the poles — but at the poles, East/North
+// directions depend on the arbitrary choice of longitude.
+@derive(Copy)
+pub struct LocalFrame {
+    origin: GeodeticCoord
+    origin_ecef: ECEFCoord
+    sin_lat: f64
+    cos_lat: f64
+    sin_lon: f64
+    cos_lon: f64
+}
+
+pub fn enu_coord(east: f64, north: f64, up: f64) -> ENUCoord {
+    ENUCoord { east, north, up }
+}
+
+pub fn enu_east(c: ENUCoord) -> f64 { c.east }
+pub fn enu_north(c: ENUCoord) -> f64 { c.north }
+pub fn enu_up(c: ENUCoord) -> f64 { c.up }
+
+// Construct a LocalFrame from a geodetic origin.
+// Precomputes sin/cos of origin lat/lon and the origin's ECEF position.
+// Precondition: origin should pass validate_geodetic(). At |lat| > 89.99°
+// the frame is mathematically valid but East/North orientation is arbitrary.
+pub fn local_frame(origin: GeodeticCoord) -> LocalFrame {
+    let lat_rad = origin.lat_deg * DEG_TO_RAD
+    let lon_rad = origin.lon_deg * DEG_TO_RAD
+    LocalFrame {
+        origin: origin
+        origin_ecef: geodetic_to_ecef(origin)
+        sin_lat: std.f64.sin(lat_rad)
+        cos_lat: std.f64.cos(lat_rad)
+        sin_lon: std.f64.sin(lon_rad)
+        cos_lon: std.f64.cos(lon_rad)
+    }
+}
+
+// Checked LocalFrame construction.
+// Validates geodetic inputs and rejects polar origins (|lat| > 89.99°)
+// where East/North directions are undefined.
+pub fn local_frame_checked(lat_deg: f64, lon_deg: f64, height_m: f64) -> LocalFrame
+    fails { CoordError }
+{
+    let validation = validate_geodetic(lat_deg, lon_deg, height_m)
+    match validation {
+        .Valid => {}
+        _ => {
+            fail CoordError { message: coord_validation_message(validation) }
+        }
+    }
+    if lat_deg > 89.99 || lat_deg < -89.99 {
+        fail CoordError { message: "polar origin: East/North directions are undefined at |lat| > 89.99 degrees" }
+    }
+    local_frame(geodetic_coord(lat_deg, lon_deg, height_m))
+}
+
+pub fn frame_origin(frame: LocalFrame) -> GeodeticCoord { frame.origin }
+pub fn frame_origin_ecef(frame: LocalFrame) -> ECEFCoord { frame.origin_ecef }
+
+// Convert ECEF to ENU through the given LocalFrame.
+//
+// Applies the rotation matrix R_enu to the ECEF difference vector:
+//   R_enu = | -sin(lon)         cos(lon)          0       |
+//           | -sin(lat)cos(lon) -sin(lat)sin(lon)  cos(lat)|
+//           |  cos(lat)cos(lon)  cos(lat)sin(lon)  sin(lat)|
+pub fn ecef_to_enu(point: ECEFCoord, frame: LocalFrame) -> ENUCoord {
+    let dx = point.x - frame.origin_ecef.x
+    let dy = point.y - frame.origin_ecef.y
+    let dz = point.z - frame.origin_ecef.z
+
+    ENUCoord {
+        east:  -frame.sin_lon * dx + frame.cos_lon * dy
+        north: -frame.sin_lat * frame.cos_lon * dx - frame.sin_lat * frame.sin_lon * dy + frame.cos_lat * dz
+        up:     frame.cos_lat * frame.cos_lon * dx + frame.cos_lat * frame.sin_lon * dy + frame.sin_lat * dz
+    }
+}
+
+// Convert ENU to ECEF through the given LocalFrame.
+//
+// Applies the transpose rotation R_enu^T to the ENU vector, then adds the origin ECEF.
+pub fn enu_to_ecef(point: ENUCoord, frame: LocalFrame) -> ECEFCoord {
+    let dx = -frame.sin_lon * point.east - frame.sin_lat * frame.cos_lon * point.north + frame.cos_lat * frame.cos_lon * point.up
+    let dy =  frame.cos_lon * point.east - frame.sin_lat * frame.sin_lon * point.north + frame.cos_lat * frame.sin_lon * point.up
+    let dz =                                frame.cos_lat * point.north                + frame.sin_lat * point.up
+
+    ECEFCoord {
+        x: frame.origin_ecef.x + dx
+        y: frame.origin_ecef.y + dy
+        z: frame.origin_ecef.z + dz
+    }
+}
+
+// Convert geodetic to ENU: geodetic → ECEF → ENU.
+pub fn geodetic_to_enu(point: GeodeticCoord, frame: LocalFrame) -> ENUCoord {
+    ecef_to_enu(geodetic_to_ecef(point), frame)
+}
+
+// Convert ENU to geodetic: ENU → ECEF → geodetic.
+// Inherits Bowring iteration convergence characteristics (Section 2 of design doc).
+pub fn enu_to_geodetic(point: ENUCoord, frame: LocalFrame) -> GeodeticCoord {
+    ecef_to_geodetic(enu_to_ecef(point, frame))
+}
+
+// Validate ENU inputs (NaN/Inf check only — ENU values have no inherent range limits).
+pub fn validate_enu(east: f64, north: f64, up: f64) -> CoordValidation {
+    if !std.f64.is_finite(east) || !std.f64.is_finite(north) || !std.f64.is_finite(up) {
+        return .NonFiniteInput
+    }
+    .Valid
+}
+
+// Checked ECEF-to-ENU conversion.
+pub fn ecef_to_enu_checked(x: f64, y: f64, z: f64, frame: LocalFrame) -> ENUCoord
+    fails { CoordError }
+{
+    let validation = validate_ecef(x, y, z)
+    match validation {
+        .Valid => {}
+        _ => {
+            fail CoordError { message: coord_validation_message(validation) }
+        }
+    }
+    ecef_to_enu(ecef_coord(x, y, z), frame)
+}
+
+// Checked ENU-to-ECEF conversion.
+pub fn enu_to_ecef_checked(east: f64, north: f64, up: f64, frame: LocalFrame) -> ECEFCoord
+    fails { CoordError }
+{
+    let validation = validate_enu(east, north, up)
+    match validation {
+        .Valid => {}
+        _ => {
+            fail CoordError { message: coord_validation_message(validation) }
+        }
+    }
+    enu_to_ecef(enu_coord(east, north, up), frame)
+}
+
+// Checked geodetic-to-ENU conversion.
+pub fn geodetic_to_enu_checked(lat: f64, lon: f64, h: f64, frame: LocalFrame) -> ENUCoord
+    fails { CoordError }
+{
+    let validation = validate_geodetic(lat, lon, h)
+    match validation {
+        .Valid => {}
+        _ => {
+            fail CoordError { message: coord_validation_message(validation) }
+        }
+    }
+    geodetic_to_enu(geodetic_coord(lat, lon, h), frame)
+}
+
+// Checked ENU-to-geodetic conversion.
+pub fn enu_to_geodetic_checked(east: f64, north: f64, up: f64, frame: LocalFrame) -> GeodeticCoord
+    fails { CoordError }
+{
+    let validation = validate_enu(east, north, up)
+    match validation {
+        .Valid => {}
+        _ => {
+            fail CoordError { message: coord_validation_message(validation) }
+        }
+    }
+    enu_to_geodetic(enu_coord(east, north, up), frame)
+}
+
+// Format ENU coordinate for display.
+pub fn format_enu(c: ENUCoord, decimals: u64) -> str {
+    let es = std.text.fmt_f64_fixed_ties_even(c.east, decimals)
+    let ns = std.text.fmt_f64_fixed_ties_even(c.north, decimals)
+    let us = std.text.fmt_f64_fixed_ties_even(c.up, decimals)
+    "ENU(${es}, ${ns}, ${us})m"
 }
