@@ -1,0 +1,367 @@
+namespace himalaya_engine
+
+// Tests for measurement functions — Phase 2.3D
+// All ENU tests use a common frame to ensure frame-safety semantics.
+
+// --- Helper: tolerance check ---
+
+fn f64_approx(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+// --- enu_distance_2d ---
+
+test "enu_distance_2d: coincident points yield zero" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let p = enu_coord(100.0, 200.0, 300.0)
+    let d = enu_distance_2d(p, p, frame)
+    assert d == 0.0
+}
+
+test "enu_distance_2d: pure east separation" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(1000.0, 0.0, 0.0)
+    let d = enu_distance_2d(a, b, frame)
+    assert d == 1000.0
+}
+
+test "enu_distance_2d: pure north separation" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(0.0, 5000.0, 0.0)
+    let d = enu_distance_2d(a, b, frame)
+    assert d == 5000.0
+}
+
+test "enu_distance_2d: ignores up component" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(300.0, 400.0, 99999.0)
+    let d = enu_distance_2d(a, b, frame)
+    assert d == 500.0
+}
+
+test "enu_distance_2d: 3-4-5 triangle" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(3000.0, 4000.0, 0.0)
+    let d = enu_distance_2d(a, b, frame)
+    assert d == 5000.0
+}
+
+test "enu_distance_2d: symmetric" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(100.0, 200.0, 50.0)
+    let b = enu_coord(400.0, 600.0, 900.0)
+    let d_ab = enu_distance_2d(a, b, frame)
+    let d_ba = enu_distance_2d(b, a, frame)
+    assert d_ab == d_ba
+}
+
+test "enu_distance_2d: negative coordinates" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(-300.0, -400.0, 0.0)
+    let b = enu_coord(0.0, 0.0, 0.0)
+    let d = enu_distance_2d(a, b, frame)
+    assert d == 500.0
+}
+
+// --- enu_distance_3d ---
+
+test "enu_distance_3d: coincident points yield zero" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let p = enu_coord(100.0, 200.0, 300.0)
+    let d = enu_distance_3d(p, p, frame)
+    assert d == 0.0
+}
+
+test "enu_distance_3d: pure up separation" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(0.0, 0.0, 8848.0)
+    let d = enu_distance_3d(a, b, frame)
+    assert d == 8848.0
+}
+
+test "enu_distance_3d: includes up component" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(300.0, 400.0, 0.0)
+    let d2d = enu_distance_2d(a, b, frame)
+    let d3d = enu_distance_3d(a, b, frame)
+    assert d2d == d3d
+
+    let c = enu_coord(300.0, 400.0, 1000.0)
+    let d3d_up = enu_distance_3d(a, c, frame)
+    assert d3d_up > d2d
+}
+
+test "enu_distance_3d: 3D Pythagorean" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(1.0, 2.0, 2.0)
+    let d = enu_distance_3d(a, b, frame)
+    assert f64_approx(d, 3.0, 1e-12)
+}
+
+test "enu_distance_3d: symmetric" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(100.0, 200.0, 50.0)
+    let b = enu_coord(400.0, 600.0, 900.0)
+    let d_ab = enu_distance_3d(a, b, frame)
+    let d_ba = enu_distance_3d(b, a, frame)
+    assert d_ab == d_ba
+}
+
+// --- enu_bearing ---
+
+test "enu_bearing: due north is 0 degrees" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(0.0, 1000.0, 0.0)
+    let bearing = try { enu_bearing(a, b, frame)? } catch {
+        MeasurementError { .. } => { assert false; 0.0f64 }
+    }
+    assert f64_approx(bearing, 0.0, 1e-10)
+}
+
+test "enu_bearing: due east is 90 degrees" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(1000.0, 0.0, 0.0)
+    let bearing = try { enu_bearing(a, b, frame)? } catch {
+        MeasurementError { .. } => { assert false; 0.0f64 }
+    }
+    assert f64_approx(bearing, 90.0, 1e-10)
+}
+
+test "enu_bearing: due south is 180 degrees" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(0.0, -1000.0, 0.0)
+    let bearing = try { enu_bearing(a, b, frame)? } catch {
+        MeasurementError { .. } => { assert false; 0.0f64 }
+    }
+    assert f64_approx(bearing, 180.0, 1e-10)
+}
+
+test "enu_bearing: due west is 270 degrees" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(-1000.0, 0.0, 0.0)
+    let bearing = try { enu_bearing(a, b, frame)? } catch {
+        MeasurementError { .. } => { assert false; 0.0f64 }
+    }
+    assert f64_approx(bearing, 270.0, 1e-10)
+}
+
+test "enu_bearing: northeast is 45 degrees" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(1000.0, 1000.0, 0.0)
+    let bearing = try { enu_bearing(a, b, frame)? } catch {
+        MeasurementError { .. } => { assert false; 0.0f64 }
+    }
+    assert f64_approx(bearing, 45.0, 1e-10)
+}
+
+test "enu_bearing: southeast is 135 degrees" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(1000.0, -1000.0, 0.0)
+    let bearing = try { enu_bearing(a, b, frame)? } catch {
+        MeasurementError { .. } => { assert false; 0.0f64 }
+    }
+    assert f64_approx(bearing, 135.0, 1e-10)
+}
+
+test "enu_bearing: southwest is 225 degrees" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(-1000.0, -1000.0, 0.0)
+    let bearing = try { enu_bearing(a, b, frame)? } catch {
+        MeasurementError { .. } => { assert false; 0.0f64 }
+    }
+    assert f64_approx(bearing, 225.0, 1e-10)
+}
+
+test "enu_bearing: northwest is 315 degrees" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b = enu_coord(-1000.0, 1000.0, 0.0)
+    let bearing = try { enu_bearing(a, b, frame)? } catch {
+        MeasurementError { .. } => { assert false; 0.0f64 }
+    }
+    assert f64_approx(bearing, 315.0, 1e-10)
+}
+
+test "enu_bearing: ignores up component" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 0.0)
+    let b1 = enu_coord(1000.0, 1000.0, 0.0)
+    let b2 = enu_coord(1000.0, 1000.0, 5000.0)
+    let bearing1 = try { enu_bearing(a, b1, frame)? } catch {
+        MeasurementError { .. } => { assert false; 0.0f64 }
+    }
+    let bearing2 = try { enu_bearing(a, b2, frame)? } catch {
+        MeasurementError { .. } => { assert false; 0.0f64 }
+    }
+    assert bearing1 == bearing2
+}
+
+test "enu_bearing: coincident points fail" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let p = enu_coord(100.0, 200.0, 300.0)
+    let result = try { enu_bearing(p, p, frame)?; false } catch {
+        MeasurementError { .. } => true
+    }
+    assert result
+}
+
+test "enu_bearing: near-coincident points with only up difference fail" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(100.0, 200.0, 0.0)
+    let b = enu_coord(100.0, 200.0, 5000.0)
+    let result = try { enu_bearing(a, b, frame)?; false } catch {
+        MeasurementError { .. } => true
+    }
+    assert result
+}
+
+test "enu_bearing: result always in [0, 360)" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let origin = enu_coord(0.0, 0.0, 0.0)
+    let angles = [0.0f64, 30.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0, 359.0]
+    for _i in 0..10 {
+        let a = angles[_i]
+        let rad = a / COORD_RAD_TO_DEG
+        let e = std.f64.sin(rad) * 1000.0
+        let n = std.f64.cos(rad) * 1000.0
+        let target = enu_coord(e, n, 0.0)
+        let bearing = try { enu_bearing(origin, target, frame)? } catch {
+            MeasurementError { .. } => { assert false; 0.0f64 }
+        }
+        assert bearing >= 0.0
+        assert bearing < 360.0
+    }
+}
+
+// --- ellipsoidal_height_difference ---
+
+test "ellipsoidal_height_difference: same point yields zero" {
+    let p = geodetic_coord(28.0, 84.0, 5000.0)
+    let dh = ellipsoidal_height_difference(p, p)
+    assert dh == 0.0
+}
+
+test "ellipsoidal_height_difference: positive when target higher" {
+    let ref_pt = geodetic_coord(28.0, 84.0, 1000.0)
+    let tgt = geodetic_coord(28.5, 84.5, 8848.0)
+    let dh = ellipsoidal_height_difference(ref_pt, tgt)
+    assert dh == 7848.0
+}
+
+test "ellipsoidal_height_difference: negative when target lower" {
+    let ref_pt = geodetic_coord(28.0, 84.0, 8848.0)
+    let tgt = geodetic_coord(28.5, 84.5, 1000.0)
+    let dh = ellipsoidal_height_difference(ref_pt, tgt)
+    assert dh == -7848.0
+}
+
+test "ellipsoidal_height_difference: antisymmetric" {
+    let a = geodetic_coord(28.0, 84.0, 1000.0)
+    let b = geodetic_coord(28.5, 84.5, 5000.0)
+    let dh_ab = ellipsoidal_height_difference(a, b)
+    let dh_ba = ellipsoidal_height_difference(b, a)
+    assert f64_approx(dh_ab + dh_ba, 0.0, 1e-12)
+}
+
+// --- enu_up_displacement ---
+
+test "enu_up_displacement: same point yields zero" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let p = enu_coord(100.0, 200.0, 300.0)
+    let du = enu_up_displacement(p, p, frame)
+    assert du == 0.0
+}
+
+test "enu_up_displacement: positive when target higher" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 100.0)
+    let b = enu_coord(500.0, 500.0, 8848.0)
+    let du = enu_up_displacement(a, b, frame)
+    assert du == 8748.0
+}
+
+test "enu_up_displacement: antisymmetric" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let a = enu_coord(0.0, 0.0, 100.0)
+    let b = enu_coord(500.0, 500.0, 8848.0)
+    let du_ab = enu_up_displacement(a, b, frame)
+    let du_ba = enu_up_displacement(b, a, frame)
+    assert f64_approx(du_ab + du_ba, 0.0, 1e-12)
+}
+
+// --- Checked API: NaN/Inf rejection ---
+
+test "enu_distance_2d_checked rejects NaN input" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let result = try { enu_distance_2d_checked(std.f64.NAN, 0.0, 0.0, 1.0, 0.0, 0.0, frame)?; false } catch {
+        MeasurementError { .. } => true
+    }
+    assert result
+}
+
+test "enu_distance_3d_checked rejects Inf input" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let result = try { enu_distance_3d_checked(0.0, 0.0, 0.0, std.f64.INFINITY, 0.0, 0.0, frame)?; false } catch {
+        MeasurementError { .. } => true
+    }
+    assert result
+}
+
+test "enu_bearing_checked rejects NaN input" {
+    let frame = local_frame(geodetic_coord(28.0, 84.0, 0.0))
+    let result = try { enu_bearing_checked(0.0, std.f64.NAN, 0.0, 1.0, 0.0, 0.0, frame)?; false } catch {
+        MeasurementError { .. } => true
+    }
+    assert result
+}
+
+test "ellipsoidal_height_difference_checked rejects NaN" {
+    let result = try {
+        ellipsoidal_height_difference_checked(std.f64.NAN, 84.0, 0.0, 28.0, 84.0, 1000.0)?
+        false
+    } catch {
+        MeasurementError { .. } => true
+    }
+    assert result
+}
+
+test "ellipsoidal_height_difference_checked rejects invalid latitude" {
+    let result = try {
+        ellipsoidal_height_difference_checked(91.0, 84.0, 0.0, 28.0, 84.0, 1000.0)?
+        false
+    } catch {
+        MeasurementError { .. } => true
+    }
+    assert result
+}
+
+// --- Format functions ---
+
+test "format_distance: meters" {
+    let s = format_distance(456.789, 1)
+    assert s == "456.8 m"
+}
+
+test "format_distance: kilometers" {
+    let s = format_distance(12345.6, 2)
+    assert s == "12.35 km"
+}
+
+test "format_bearing: cardinal" {
+    let s = format_bearing(90.0, 1)
+    assert s == "90.0°"
+}

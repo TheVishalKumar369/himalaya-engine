@@ -1,0 +1,228 @@
+namespace himalaya_engine
+
+// Local Measurement and Geographical Analysis — Phase 2.3D
+//
+// Distance taxonomy (do not treat these as interchangeable):
+//
+//   enu_distance_2d       — Horizontal distance in the local tangent plane.
+//                           Euclidean on the (east, north) components.
+//                           Accurate within ~10 km of the frame origin where
+//                           the tangent plane approximation holds.
+//
+//   enu_distance_3d       — Straight-line 3D chord distance in the local
+//                           tangent plane. Euclidean on (east, north, up).
+//                           Not the same as geodesic distance on the ellipsoid.
+//
+//   ellipsoidal_height_difference — Difference in WGS84 ellipsoidal height
+//                           between two geodetic coordinates. Positive means
+//                           the target is above the reference. Does NOT
+//                           account for geoid undulation or terrain following.
+//
+//   enu_bearing            — Azimuth from one ENU point to another, measured
+//                           clockwise from local North. Range [0, 360) degrees.
+//                           Undefined for coincident points.
+//
+// Not yet implemented (requires geodesic solver):
+//   geodesic_distance     — True shortest path on the ellipsoid surface.
+//   terrain_following_distance — Path-integrated along terrain surface.
+//
+// Frame safety:
+//   All ENU measurement functions take a LocalFrame parameter to document
+//   the requirement that both points belong to the same frame. The frame
+//   is not used in computation (ENU coordinates are already resolved) but
+//   serves as a type-level witness that the caller has established frame
+//   compatibility. Future versions may use a frame ID for runtime checking.
+
+// Result of a measurement that may be undefined.
+@derive(Copy, std.Eq)
+pub enum MeasurementResult {
+    Defined
+    UndefinedCoincidentPoints
+    NonFiniteInput
+}
+
+pub fn measurement_result_message(r: MeasurementResult) -> str {
+    match r {
+        .Defined => "measurement defined"
+        .UndefinedCoincidentPoints => "bearing is undefined for coincident points"
+        .NonFiniteInput => "measurement input contains NaN or infinity"
+    }
+}
+
+pub struct MeasurementError {
+    pub message: str
+}
+
+pub fn measurement_error_message(e: MeasurementError) -> view str { e.message }
+
+// Horizontal distance in the local tangent plane.
+//
+// sqrt(east² + north²) — ignores the Up component.
+// Both points must belong to the same LocalFrame.
+//
+// Accurate approximation of geodesic distance for separations
+// up to ~10 km from the frame origin. Beyond that, the tangent
+// plane diverges from the ellipsoid surface and the error grows
+// quadratically with distance.
+pub fn enu_distance_2d(a: ENUCoord, b: ENUCoord, _frame: LocalFrame) -> f64 {
+    let de = b.east - a.east
+    let dn = b.north - a.north
+    std.f64.sqrt(de * de + dn * dn)
+}
+
+// Straight-line 3D chord distance in the local tangent plane.
+//
+// sqrt(east² + north² + up²)
+// Both points must belong to the same LocalFrame.
+//
+// This is a Euclidean chord, NOT the geodesic distance on the
+// ellipsoid. For points at different heights the chord passes
+// through the ellipsoid interior.
+pub fn enu_distance_3d(a: ENUCoord, b: ENUCoord, _frame: LocalFrame) -> f64 {
+    let de = b.east - a.east
+    let dn = b.north - a.north
+    let du = b.up - a.up
+    std.f64.sqrt(de * de + dn * dn + du * du)
+}
+
+// Bearing from point a to point b in the local tangent plane.
+//
+// Measured clockwise from local North in degrees, normalized to [0, 360).
+// Both points must belong to the same LocalFrame.
+//
+// Returns .UndefinedCoincidentPoints when a and b are coincident
+// (horizontal separation < 1e-12 meters).
+//
+// atan2(east_diff, north_diff) gives the angle from North, clockwise.
+pub fn enu_bearing(a: ENUCoord, b: ENUCoord, _frame: LocalFrame) -> f64
+    fails { MeasurementError }
+{
+    let de = b.east - a.east
+    let dn = b.north - a.north
+
+    let h_dist_sq = de * de + dn * dn
+    if h_dist_sq < 1e-24 {
+        fail MeasurementError { message: measurement_result_message(.UndefinedCoincidentPoints) }
+    }
+
+    let rad = std.f64.atan2(de, dn)
+    let deg = rad * COORD_RAD_TO_DEG
+    if deg < 0.0 { deg + 360.0 } else { deg }
+}
+
+// Difference in WGS84 ellipsoidal height between two geodetic points.
+//
+// result = target.height_m - reference.height_m
+//
+// Positive means the target is above the reference in the WGS84
+// ellipsoidal height system. This is NOT the same as altitude
+// difference above mean sea level (which would require geoid
+// undulation correction).
+//
+// WARNING: SRTM elevations are orthometric (EGM96 geoid), not
+// ellipsoidal. Do not mix SRTM heights with WGS84 ellipsoidal
+// heights without applying the geoid separation (N ≈ -30 to +70 m
+// in the Nepal region).
+pub fn ellipsoidal_height_difference(reference: GeodeticCoord, target: GeodeticCoord) -> f64 {
+    target.height_m - reference.height_m
+}
+
+// ENU Up component difference between two ENU points.
+//
+// result = target.up - reference.up
+//
+// In a WGS84-anchored LocalFrame, this measures displacement
+// along the ellipsoid normal. Both points must share the same frame.
+pub fn enu_up_displacement(reference: ENUCoord, target: ENUCoord, _frame: LocalFrame) -> f64 {
+    target.up - reference.up
+}
+
+// Checked ENU distance (2D) — validates inputs first.
+pub fn enu_distance_2d_checked(
+    a_east: f64, a_north: f64, a_up: f64,
+    b_east: f64, b_north: f64, b_up: f64,
+    frame: LocalFrame
+) -> f64
+    fails { MeasurementError }
+{
+    if !std.f64.is_finite(a_east) || !std.f64.is_finite(a_north) || !std.f64.is_finite(a_up) ||
+       !std.f64.is_finite(b_east) || !std.f64.is_finite(b_north) || !std.f64.is_finite(b_up) {
+        fail MeasurementError { message: measurement_result_message(.NonFiniteInput) }
+    }
+    enu_distance_2d(enu_coord(a_east, a_north, a_up), enu_coord(b_east, b_north, b_up), frame)
+}
+
+// Checked ENU distance (3D) — validates inputs first.
+pub fn enu_distance_3d_checked(
+    a_east: f64, a_north: f64, a_up: f64,
+    b_east: f64, b_north: f64, b_up: f64,
+    frame: LocalFrame
+) -> f64
+    fails { MeasurementError }
+{
+    if !std.f64.is_finite(a_east) || !std.f64.is_finite(a_north) || !std.f64.is_finite(a_up) ||
+       !std.f64.is_finite(b_east) || !std.f64.is_finite(b_north) || !std.f64.is_finite(b_up) {
+        fail MeasurementError { message: measurement_result_message(.NonFiniteInput) }
+    }
+    enu_distance_3d(enu_coord(a_east, a_north, a_up), enu_coord(b_east, b_north, b_up), frame)
+}
+
+// Checked ENU bearing — validates inputs first.
+pub fn enu_bearing_checked(
+    a_east: f64, a_north: f64, a_up: f64,
+    b_east: f64, b_north: f64, b_up: f64,
+    frame: LocalFrame
+) -> f64
+    fails { MeasurementError }
+{
+    if !std.f64.is_finite(a_east) || !std.f64.is_finite(a_north) || !std.f64.is_finite(a_up) ||
+       !std.f64.is_finite(b_east) || !std.f64.is_finite(b_north) || !std.f64.is_finite(b_up) {
+        fail MeasurementError { message: measurement_result_message(.NonFiniteInput) }
+    }
+    enu_bearing(enu_coord(a_east, a_north, a_up), enu_coord(b_east, b_north, b_up), frame)?
+}
+
+// Checked ellipsoidal height difference — validates inputs first.
+pub fn ellipsoidal_height_difference_checked(
+    ref_lat: f64, ref_lon: f64, ref_h: f64,
+    tgt_lat: f64, tgt_lon: f64, tgt_h: f64
+) -> f64
+    fails { MeasurementError }
+{
+    if !std.f64.is_finite(ref_lat) || !std.f64.is_finite(ref_lon) || !std.f64.is_finite(ref_h) ||
+       !std.f64.is_finite(tgt_lat) || !std.f64.is_finite(tgt_lon) || !std.f64.is_finite(tgt_h) {
+        fail MeasurementError { message: measurement_result_message(.NonFiniteInput) }
+    }
+    let ref_val = validate_geodetic(ref_lat, ref_lon, ref_h)
+    match ref_val {
+        .Valid => {}
+        _ => { fail MeasurementError { message: coord_validation_message(ref_val) } }
+    }
+    let tgt_val = validate_geodetic(tgt_lat, tgt_lon, tgt_h)
+    match tgt_val {
+        .Valid => {}
+        _ => { fail MeasurementError { message: coord_validation_message(tgt_val) } }
+    }
+    ellipsoidal_height_difference(
+        geodetic_coord(ref_lat, ref_lon, ref_h),
+        geodetic_coord(tgt_lat, tgt_lon, tgt_h)
+    )
+}
+
+// Format a distance for display.
+pub fn format_distance(meters: f64, decimals: u64) -> str {
+    if meters >= 1000.0 {
+        let km = meters / 1000.0
+        let s = std.text.fmt_f64_fixed_ties_even(km, decimals)
+        "${s} km"
+    } else {
+        let s = std.text.fmt_f64_fixed_ties_even(meters, decimals)
+        "${s} m"
+    }
+}
+
+// Format a bearing for display.
+pub fn format_bearing(degrees: f64, decimals: u64) -> str {
+    let s = std.text.fmt_f64_fixed_ties_even(degrees, decimals)
+    "${s}°"
+}
