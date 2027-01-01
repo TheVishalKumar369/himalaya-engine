@@ -746,6 +746,111 @@ test "Annapurna to Kathmandu ENU round-trip" {
     assert std.f64.abs(geodetic_height(back) - 1400.0) < 1e-5
 }
 
+// --- Polar boundary: checked API at specific latitudes ---
+
+test "local_frame_checked accepts +89.98" {
+    let frame = try { local_frame_checked(89.98, 0.0, 0.0)? }
+        catch { CoordError { .. } => { assert false; return } }
+    assert std.f64.abs(geodetic_lat(frame_origin(frame)) - 89.98) < 1e-10
+}
+
+test "local_frame_checked accepts -89.98" {
+    let frame = try { local_frame_checked(-89.98, 0.0, 0.0)? }
+        catch { CoordError { .. } => { assert false; return } }
+    assert std.f64.abs(geodetic_lat(frame_origin(frame)) + 89.98) < 1e-10
+}
+
+test "local_frame_checked accepts +89.99 (boundary)" {
+    let frame = try { local_frame_checked(89.99, 0.0, 0.0)? }
+        catch { CoordError { .. } => { assert false; return } }
+    assert std.f64.abs(geodetic_lat(frame_origin(frame)) - 89.99) < 1e-10
+}
+
+test "local_frame_checked accepts -89.99 (boundary)" {
+    let frame = try { local_frame_checked(-89.99, 0.0, 0.0)? }
+        catch { CoordError { .. } => { assert false; return } }
+    assert std.f64.abs(geodetic_lat(frame_origin(frame)) + 89.99) < 1e-10
+}
+
+test "local_frame_checked rejects +89.990001" {
+    try { let _ = local_frame_checked(89.990001, 0.0, 0.0)? }
+        catch { CoordError { .. } => { return } }
+    assert false
+}
+
+test "local_frame_checked rejects -89.990001" {
+    try { let _ = local_frame_checked(-89.990001, 0.0, 0.0)? }
+        catch { CoordError { .. } => { return } }
+    assert false
+}
+
+test "local_frame_checked rejects +89.999" {
+    try { let _ = local_frame_checked(89.999, 0.0, 0.0)? }
+        catch { CoordError { .. } => { return } }
+    assert false
+}
+
+test "local_frame_checked rejects -89.999" {
+    try { let _ = local_frame_checked(-89.999, 0.0, 0.0)? }
+        catch { CoordError { .. } => { return } }
+    assert false
+}
+
+test "local_frame_checked rejects +90" {
+    try { let _ = local_frame_checked(90.0, 0.0, 0.0)? }
+        catch { CoordError { .. } => { return } }
+    assert false
+}
+
+test "local_frame_checked rejects -90" {
+    try { let _ = local_frame_checked(-90.0, 0.0, 0.0)? }
+        catch { CoordError { .. } => { return } }
+    assert false
+}
+
+// --- Unchecked local_frame at poles: mathematically valid ---
+
+test "unchecked local_frame at north pole produces valid rotation" {
+    let origin = geodetic_coord(90.0, 0.0, 0.0)
+    let frame = local_frame(origin)
+    let enu = geodetic_to_enu(origin, frame)
+    assert std.f64.abs(enu_east(enu)) < 1e-6
+    assert std.f64.abs(enu_north(enu)) < 1e-6
+    assert std.f64.abs(enu_up(enu)) < 1e-6
+}
+
+test "unchecked local_frame at south pole produces valid rotation" {
+    let origin = geodetic_coord(-90.0, 0.0, 0.0)
+    let frame = local_frame(origin)
+    let enu = geodetic_to_enu(origin, frame)
+    assert std.f64.abs(enu_east(enu)) < 1e-6
+    assert std.f64.abs(enu_north(enu)) < 1e-6
+    assert std.f64.abs(enu_up(enu)) < 1e-6
+}
+
+test "unchecked local_frame at pole: round-trip recovers coordinates" {
+    let origin = geodetic_coord(90.0, 45.0, 100.0)
+    let frame = local_frame(origin)
+    let point = geodetic_coord(89.999, 45.0, 200.0)
+    let enu = geodetic_to_enu(point, frame)
+    let back = enu_to_geodetic(enu, frame)
+    assert std.f64.abs(geodetic_lat(back) - 89.999) < 1e-8
+    assert std.f64.abs(geodetic_height(back) - 200.0) < 0.001
+}
+
+test "unchecked local_frame at pole: different longitudes produce different ENU" {
+    let origin_a = geodetic_coord(90.0, 0.0, 0.0)
+    let origin_b = geodetic_coord(90.0, 90.0, 0.0)
+    let frame_a = local_frame(origin_a)
+    let frame_b = local_frame(origin_b)
+    let point = geodetic_coord(89.99, 45.0, 0.0)
+    let enu_a = geodetic_to_enu(point, frame_a)
+    let enu_b = geodetic_to_enu(point, frame_b)
+    let diff_east = std.f64.abs(enu_east(enu_a) - enu_east(enu_b))
+    let diff_north = std.f64.abs(enu_north(enu_a) - enu_north(enu_b))
+    assert diff_east > 100.0 || diff_north > 100.0
+}
+
 // --- ecef_to_geodetic_checked convergence verification ---
 
 test "ecef_to_geodetic_checked succeeds for normal surface point" {
