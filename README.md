@@ -18,7 +18,7 @@ The engine currently covers a pilot region in the Annapurna range of Nepal (28.2
 - **WGS84 ellipsoidal scaling** — sub-meter NS accuracy, correct EW proportions at tile midpoint
 - **Coordinate display** — real-time latitude, longitude, and elevation with correct decimal formatting
 - **Multiple render modes** — standard, albedo, normals, snow mask, materials, lighting, atmosphere, elevation (10 total)
-- **Cinematic rendering** — procedural materials, snow system, atmospheric perspective, ACES tonemapping
+- **Cinematic rendering** — procedural materials, snow system, atmospheric scattering, elevation-dependent haze, ACES tonemapping
 - **Scientific data panel** — dataset source, CRS, vertical datum, resolution, validation status
 - **Offline operation** — no network, no cloud services, no GPU compute required
 
@@ -116,7 +116,7 @@ unset DISPLAY WAYLAND_DISPLAY
 ./scripts/test.sh
 ```
 
-This runs Blood type checking, all Python test suites (106 tests), Blood/Python HGT parity checks (16 readings), and compiles all four examples. All verification is local — see [CI Status](#ci-status) below.
+This runs Blood type checking, all Python test suites (106 tests), Blood/Python HGT parity checks (16 readings), and compiles all five examples. All verification is local — see [CI Status](#ci-status) below.
 
 ### Controls
 
@@ -132,6 +132,7 @@ This runs Blood type checking, all Python test suites (106 tests), Blood/Python 
 | G | Toggle fog |
 | L | Toggle lighting preset |
 | M | Toggle tonemapping |
+| Q | Cycle graphics quality (Low / Medium / High) |
 | Tab | Toggle scientific data panel |
 | F1 | Toggle HUD |
 | F3 | Toggle wireframe |
@@ -144,8 +145,10 @@ This runs Blood type checking, all Python test suites (106 tests), Blood/Python 
 
 | Flag | Description |
 |---|---|
-| `--benchmark` | Run 300-frame benchmark (uncapped FPS) |
+| `--benchmark` | Run 1000-frame benchmark with 120-frame warmup (uncapped FPS) |
 | `--screenshot` | Capture screenshot and exit |
+| `--quality <low\|medium\|high>` | Set graphics quality level (default: high) |
+| `--preset <0-5>` | Start at a predefined camera position |
 
 ## Architecture
 
@@ -165,6 +168,8 @@ himalaya-engine/
         nepal_viewer/       # Interactive Nepal terrain viewer (requires datasets)
         hgt_query/          # Headless HGT elevation query tool
         hello_terrain/      # Synthetic offline demo (no datasets needed)
+        terrain_info/       # Headless terrain dataset inspector
+        coord_query/        # Headless coordinate conversion tool
     tools/geospatial/       # Python terrain processing pipeline
     datasets/               # Terrain data, manifests, and provenance
     scripts/                # Build, run, test, download scripts
@@ -187,6 +192,7 @@ Changing vertical exaggeration from 1.0x to 1.5x makes mountains appear steeper,
 | `nepal_viewer` | Interactive Annapurna region viewer with full HUD | Yes (`./scripts/download_terrain.sh`) | Yes |
 | `hgt_query` | Headless elevation query tool (reads queries.json, outputs readings.json) | Synthetic tiles generated at build time | No |
 | `terrain_info` | Headless terrain dataset inspector with optional elevation queries | Synthetic or real datasets | No |
+| `coord_query` | Headless coordinate conversion and measurement tool | None | No |
 
 ## Geographic Data Sources
 
@@ -258,11 +264,11 @@ All verification is performed locally using `./scripts/test.sh`, which runs:
 3. Python terrain processing regression tests (12 tests)
 4. Python validation suite (41 tests)
 5. Python scientific evidence tests (22 tests)
-6. Blood build verification (all 4 examples)
+6. Blood build verification (all 5 examples)
 7. Headless terrain tests (22 tests)
 8. Blood/Python HGT parity checks (16 synthetic readings)
 
-**Latest local result: 106 Python tests passing, 16 parity readings matching, all examples building.**
+**Latest local result: 106 Python tests passing, 16 parity readings matching, all 5 examples building, 18/18 test stages passed.**
 
 Contributors should run `./scripts/test.sh` before submitting changes.
 
@@ -298,6 +304,11 @@ Uncompressed one-degree HGT with 1201 or 3601 point samples per edge, north row 
 - [x] Ray-triangle terrain picking (exact intersection)
 - [x] 84 Python tests + 16 Blood parity readings
 - [x] Scientific error budget documented and measured against PROJ
+- [x] Terrain shader visual upgrade (procedural materials, snow, fog, lighting)
+- [x] Atmospheric rendering (dawn gradient sky, elevation-dependent haze, scatter/glow)
+- [x] Graphics quality system (Low / Medium / High)
+- [x] Benchmark harness (1000-frame measurement, 120-frame warmup, deterministic mode)
+- [x] Camera presets (6 viewpoints across Annapurna region)
 
 ### Planned (v0.2.0)
 

@@ -17,6 +17,9 @@ pub linear struct TerrainShader {
     loc_enable_fog: i32
     loc_enable_tonemap: i32
     loc_detail_level: i32
+    loc_dawn: i32
+    loc_scatter_base: i32
+    loc_glow_color: i32
 }
 
 pub fn terrain_shader_view(ts: TerrainShader) -> view raylib.OwnedShader {
@@ -48,6 +51,9 @@ pub fn load_terrain_shader(move vs_path: str, move fs_path: str) -> TerrainShade
         loc_enable_fog: raylib.get_shader_location(s, "enableFog")
         loc_enable_tonemap: raylib.get_shader_location(s, "enableTonemap")
         loc_detail_level: raylib.get_shader_location(s, "detailLevel")
+        loc_dawn: raylib.get_shader_location(s, "dawnFactor")
+        loc_scatter_base: raylib.get_shader_location(s, "scatterBase")
+        loc_glow_color: raylib.get_shader_location(s, "glowColor")
     }
 }
 
@@ -110,6 +116,26 @@ pub fn update_terrain_shader(
         [std.f32.to_bits(tonemap_f)], raylib.SHADER_UNIFORM_FLOAT)
     raylib.set_shader_value(s, ts.loc_detail_level,
         [std.f32.to_bits(detail_level)], raylib.SHADER_UNIFORM_FLOAT)
+
+    let sun_diff = sun_color.x - sun_color.z
+    let dawn_t = std.num.clamp((sun_diff - 0.12) / 0.34, 0.0, 1.0)
+    let dawn = dawn_t * dawn_t * (3.0 - 2.0 * dawn_t)
+    raylib.set_shader_value(s, ts.loc_dawn,
+        [std.f32.to_bits(dawn)], raylib.SHADER_UNIFORM_FLOAT)
+
+    let sb_r = fog_color.x * lerp_f32(0.30, 0.45, dawn)
+    let sb_g = fog_color.y * lerp_f32(0.43, 0.46, dawn)
+    let sb_b = fog_color.z * lerp_f32(0.62, 0.70, dawn)
+    raylib.set_shader_value(s, ts.loc_scatter_base,
+        [std.f32.to_bits(sb_r), std.f32.to_bits(sb_g), std.f32.to_bits(sb_b)],
+        raylib.SHADER_UNIFORM_VEC3)
+
+    let glow_r = lerp_f32(0.77, 1.0, dawn)
+    let glow_g = lerp_f32(0.84, 0.49, dawn)
+    let glow_b = lerp_f32(0.92, 0.24, dawn)
+    raylib.set_shader_value(s, ts.loc_glow_color,
+        [std.f32.to_bits(glow_r), std.f32.to_bits(glow_g), std.f32.to_bits(glow_b)],
+        raylib.SHADER_UNIFORM_VEC3)
 }
 
 pub fn cleanup_terrain_shader(move ts: TerrainShader) needs { raylib.Backend } {
@@ -162,6 +188,35 @@ pub fn quality_name(level: f32) -> str {
     if level > 1.5 { "High" }
     else if level > 0.5 { "Medium" }
     else { "Low" }
+}
+
+// Screen-space palette for mountain scenes, from dawn (0) to daylight (1).
+pub fn draw_mountain_sky(width: i32, height: i32, sun_t: f32) needs { raylib.Backend } {
+    let sixth = height / 6
+    let c0 = raylib.Color {
+        r: lerp_u8(21, 48, sun_t), g: lerp_u8(37, 111, sun_t), b: lerp_u8(78, 180, sun_t), a: 255
+    }
+    let c1 = raylib.Color {
+        r: lerp_u8(66, 87, sun_t), g: lerp_u8(79, 151, sun_t), b: lerp_u8(123, 211, sun_t), a: 255
+    }
+    let c2 = raylib.Color {
+        r: lerp_u8(145, 134, sun_t), g: lerp_u8(127, 182, sun_t), b: lerp_u8(149, 226, sun_t), a: 255
+    }
+    let c3 = raylib.Color {
+        r: lerp_u8(237, 191, sun_t), g: lerp_u8(166, 215, sun_t), b: lerp_u8(122, 239, sun_t), a: 255
+    }
+    let c4 = raylib.Color {
+        r: lerp_u8(255, 215, sun_t), g: lerp_u8(197, 230, sun_t), b: lerp_u8(138, 242, sun_t), a: 255
+    }
+    let c5 = raylib.Color {
+        r: lerp_u8(236, 201, sun_t), g: lerp_u8(174, 218, sun_t), b: lerp_u8(129, 240, sun_t), a: 255
+    }
+    raylib.draw_rectangle_gradient_v(0, 0, width, sixth, c0, c1)
+    raylib.draw_rectangle_gradient_v(0, sixth, width, sixth, c1, c2)
+    raylib.draw_rectangle_gradient_v(0, sixth * 2, width, sixth, c2, c3)
+    raylib.draw_rectangle_gradient_v(0, sixth * 3, width, sixth, c3, c4)
+    raylib.draw_rectangle_gradient_v(0, sixth * 4, width, sixth, c4, c5)
+    raylib.draw_rectangle_gradient_v(0, sixth * 5, width, height - sixth * 5, c5, c4)
 }
 
 pub const RENDER_MODE_COUNT: u64 = 10

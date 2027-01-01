@@ -205,12 +205,25 @@ Nepal and global edge cases. See `test_coordinate_conversions.py`.
 One terrain shader pair (vertex + fragment):
 
 - **Vertex**: applies vertical exaggeration, corrects normals for non-uniform scaling
-- **Fragment**: elevation-based materials, snow system, lighting, atmospheric fog, tonemapping, 10 debug modes
+- **Fragment**: elevation-based materials, snow system, lighting, atmospheric scattering, tonemapping, 10 debug modes
 
-No texture dependencies in the alpha — all materials are procedural from math.
+### Atmospheric Rendering (Visual 03A)
+
+Three CPU-side uniforms drive per-pixel atmospheric haze:
+
+| Uniform | Computation | Purpose |
+|---|---|---|
+| `dawnFactor` | Smoothstep of sun red-blue difference | Dawn vs daylight intensity |
+| `scatterBase` | Fog color × dawn-modulated coefficients | Base haze color |
+| `glowColor` | Dawn-interpolated warm↔cool | Horizon glow tint |
+
+The fragment shader blends atmospheric haze proportional to elevation and camera distance. `draw_mountain_sky()` renders a tuned dawn-to-daylight sky gradient for standard render mode; debug modes use the simpler `draw_sky_gradient()`.
+
+No texture dependencies — all materials and atmosphere are procedural from math.
 
 ## Performance Budget (Intel HD 630)
 
 - 524K triangles at 1600x900: ~60 FPS (vertex-bound)
 - 2 valueNoise + procedural materials: ~31 FPS (fragment-bound)
 - Maximum per-fragment: 2 noise + 18 texture reads for 30+ FPS
+- Atmospheric rendering overhead: ~0.5ms at Medium quality (measured); see [docs/BENCHMARK_03A.md](docs/BENCHMARK_03A.md)

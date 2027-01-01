@@ -2,6 +2,30 @@
 
 All notable changes to HIMALAYA Engine are documented here.
 
+## [Unreleased] - Nepal Viewer Visual Upgrade
+
+### Added
+- Terrain shader visual upgrade: improved procedural materials, snow coverage, atmospheric fog, directional lighting (Visual 01+02)
+- Atmospheric rendering system (Visual 03A): dawn gradient sky (`draw_mountain_sky`), elevation-dependent haze, CPU-side dawn/scatter/glow uniform pre-computation
+- 3 new shader uniforms: `dawnFactor`, `scatterBase`, `glowColor` for atmospheric scattering in `terrain.fs`
+- Graphics quality system: Low / Medium / High levels controlling shader detail (`detailLevel` uniform, Q key to cycle)
+- Benchmark harness: 1000-frame measurement window with 120-frame warmup, deterministic mode (camera/sun frozen), CSV export of raw frame timings
+- 6 camera presets (`--preset 0-5`) covering Ghandruk Sunrise, Ghandruk Daylight, East Ridge, High Summit, Panorama, and Valley View
+- `--quality` and `--preset` command-line flags for nepal_viewer
+- `coord_query` example: headless coordinate conversion and measurement tool
+- Benchmark verification scripts: `scripts/verify_benchmark.py` (independent Python statistics verification), `scripts/run_interleaved_bench.sh` (interleaved benchmark runner)
+- Benchmark evidence: 12 interleaved benchmark logs with raw CSV frame timings in `bench/`
+- Performance documentation: [docs/BENCHMARK_03A.md](docs/BENCHMARK_03A.md) with measured results and methodology
+
+### Changed
+- Benchmark mode now uses 1000 measurement frames (was 300) with 120-frame warmup
+- `draw_mountain_sky` replaces `draw_sky_gradient` for standard render mode (mode 0); debug modes still use the original gradient
+- nepal_viewer HUD displays graphics quality level
+
+### Fixed
+- Deterministic benchmark mode: camera input and sun advancement now frozen during benchmark measurement (was only frozen during screenshot mode), eliminating mouse-induced frame time variance
+- Preset 2 camera position: moved to (83.85, 28.30, 2000m) with adjusted pitch to prevent exposed background
+
 ## [Unreleased] - v0.2.0 Phase 2.1: Headless File I/O
 
 ### Added

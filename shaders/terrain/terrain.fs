@@ -20,6 +20,9 @@ uniform float enableSnow;
 uniform float enableFog;
 uniform float enableTonemap;
 uniform float detailLevel;
+uniform float dawnFactor;
+uniform vec3 scatterBase;
+uniform vec3 glowColor;
 
 out vec4 finalColor;
 
@@ -177,9 +180,13 @@ void main() {
     vec3 viewDir = (worldPos - camPos) / max(dist, 0.0001);
     float forward = max(dot(viewDir, sunDir), 0.0);
     float halo = forward * forward * forward;
-    vec3 scatter = mix(fogColor * vec3(0.39, 0.54, 0.76),
-                       sunColor * vec3(0.97, 0.91, 0.85), halo * halo);
-    litColor = mix(litColor, scatter, fogF);
+    float lowAir = 1.0 - smoothstep(1550.0, 4700.0, elev);
+    float layer = smoothstep(24.0, 260.0, dist);
+    float air = fogF * (0.58 + 0.52 * dawnFactor);
+    air = min(0.92, air * (1.0 + layer * (0.22 + 0.55 * lowAir)));
+    vec3 scatter = mix(scatterBase, glowColor, halo * halo * 0.80);
+    litColor *= mix(vec3(1.0), vec3(1.15, 0.96, 0.85), dawnFactor * NdotL);
+    litColor = mix(litColor, scatter, air);
 
     if (enableTonemap > 0.5) {
         vec3 x = litColor * 0.9;
