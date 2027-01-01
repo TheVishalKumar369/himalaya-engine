@@ -19,6 +19,7 @@ uniform float timeVal;
 uniform float enableSnow;
 uniform float enableFog;
 uniform float enableTonemap;
+uniform float detailLevel;
 
 out vec4 finalColor;
 
@@ -96,41 +97,42 @@ void main() {
 
     float snowActive = snowCoverage * step(0.5, enableSnow);
     vec3 shadeN = N;
-    if (renderMode == 0 || renderMode == 1) {
-        // Metres in the original terrain frame. Use a separate shading normal
-        // so that scientific views and the snow mask keep the mesh normal.
-        vec3 m = vec3(ground.x * (elevScale * vertExag), elev,
-                      ground.y * (elevScale * vertExag));
-        vec3 physicalN = normalize(vec3(N.x, N.y * vertExag, N.z));
-        vec3 w = physicalN * physicalN;
-        w *= w;
-        w /= dot(w, vec3(1.0));
-        float pixel = max(length(dFdx(m)), length(dFdy(m)));
-        // Blend projections on cliffs. Tilt bedding along the ridge.
-        vec3 q = m / 19.0;
-        q.y = 2.4 * q.y + 0.36 * q.x - 0.21 * q.z + n2;
-        float relief = dot(w, vec3(valueNoise(q.zy + 31.0),
-                                   valueNoise(q.xz), valueNoise(q.xy + 9.0))) - 0.5;
-        float fade = 1.0 - smoothstep(2.0, 10.0, pixel);
-        float fine = valueNoise(vec2(m.x + 0.53*m.y, m.z - 0.72*m.y) / 3.8) - 0.5;
-        float fineFade = 1.0 - smoothstep(0.7, 2.6, pixel);
+    if ((renderMode == 0 || renderMode == 1) && detailLevel > 0.5) {
         float stone = max(cliff, mix(alpineT, rockT, 0.65));
-        float mottling = grain * 0.64 + relief * fade + fine * fineFade * 0.55;
+        float mottling = grain * 0.64;
+
+        if (detailLevel > 1.5) {
+            vec3 m = vec3(ground.x * (elevScale * vertExag), elev,
+                          ground.y * (elevScale * vertExag));
+            vec3 physicalN = normalize(vec3(N.x, N.y * vertExag, N.z));
+            vec3 w = physicalN * physicalN;
+            w *= w;
+            w /= dot(w, vec3(1.0));
+            float pixel = max(length(dFdx(m)), length(dFdy(m)));
+            vec3 q = m / 19.0;
+            q.y = 2.4 * q.y + 0.36 * q.x - 0.21 * q.z + n2;
+            float relief = dot(w, vec3(valueNoise(q.zy + 31.0),
+                                       valueNoise(q.xz), valueNoise(q.xy + 9.0))) - 0.5;
+            float fade = 1.0 - smoothstep(2.0, 10.0, pixel);
+            float fine = valueNoise(vec2(m.x + 0.53*m.y, m.z - 0.72*m.y) / 3.8) - 0.5;
+            float fineFade = 1.0 - smoothstep(0.7, 2.6, pixel);
+            mottling += relief * fade + fine * fineFade * 0.55;
+
+            vec3 dx = dFdx(m), dy = dFdy(m);
+            vec3 r1 = cross(dy, physicalN), r2 = cross(physicalN, dx);
+            float det = dot(dx, r1);
+            vec2 dh = vec2(dFdx(relief), dFdy(relief)) * (2.15 * fade)
+                    + vec2(dFdx(fine), dFdy(fine)) * (0.36 * fineFade);
+            dh *= mix(0.80, 1.45, stone) * mix(1.0, 0.32, snowActive);
+            vec3 grad = (dh.x * r1 + dh.y * r2) * sign(det) / max(abs(det), 0.00001);
+            vec3 perturbed = physicalN - grad * min(1.0, 0.48 / max(length(grad), 0.00001));
+            shadeN = normalize(vec3(perturbed.x, perturbed.y / vertExag, perturbed.z));
+        }
+
         float soil = smoothstep(0.27, 0.80, mottling + 0.42 * (n2 - 0.5));
         baseColor = mix(baseColor, vec3(0.119, 0.099, 0.062), soil * (1.0 - stone) * 0.52);
         baseColor *= clamp(1.12 + 0.74 * mottling + 0.28 * (n2 - 0.5), 0.49, 1.84);
         snowColor *= clamp(0.94 + 0.13 * mottling, 0.81, 1.0);
-
-        // Surface gradient bump mapping. Derivatives stay outside pixel-varying branches.
-        vec3 dx = dFdx(m), dy = dFdy(m);
-        vec3 r1 = cross(dy, physicalN), r2 = cross(physicalN, dx);
-        float det = dot(dx, r1);
-        vec2 dh = vec2(dFdx(relief), dFdy(relief)) * (2.15 * fade)
-                + vec2(dFdx(fine), dFdy(fine)) * (0.36 * fineFade);
-        dh *= mix(0.80, 1.45, stone) * mix(1.0, 0.32, snowActive);
-        vec3 grad = (dh.x * r1 + dh.y * r2) * sign(det) / max(abs(det), 0.00001);
-        vec3 perturbed = physicalN - grad * min(1.0, 0.48 / max(length(grad), 0.00001));
-        shadeN = normalize(vec3(perturbed.x, perturbed.y / vertExag, perturbed.z));
     }
     vec3 albedo = mix(baseColor, snowColor, snowActive);
 

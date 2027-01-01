@@ -16,6 +16,7 @@ pub linear struct TerrainShader {
     loc_enable_snow: i32
     loc_enable_fog: i32
     loc_enable_tonemap: i32
+    loc_detail_level: i32
 }
 
 pub fn terrain_shader_view(ts: TerrainShader) -> view raylib.OwnedShader {
@@ -46,6 +47,7 @@ pub fn load_terrain_shader(move vs_path: str, move fs_path: str) -> TerrainShade
         loc_enable_snow: raylib.get_shader_location(s, "enableSnow")
         loc_enable_fog: raylib.get_shader_location(s, "enableFog")
         loc_enable_tonemap: raylib.get_shader_location(s, "enableTonemap")
+        loc_detail_level: raylib.get_shader_location(s, "detailLevel")
     }
 }
 
@@ -64,7 +66,8 @@ pub fn update_terrain_shader(
     time: f32,
     enable_snow: bool,
     enable_fog: bool,
-    enable_tonemap: bool
+    enable_tonemap: bool,
+    detail_level: f32
 ) needs { raylib.Backend } {
     let s = raylib.shader_view(ts.shader)
 
@@ -105,6 +108,8 @@ pub fn update_terrain_shader(
         [std.f32.to_bits(fog_f)], raylib.SHADER_UNIFORM_FLOAT)
     raylib.set_shader_value(s, ts.loc_enable_tonemap,
         [std.f32.to_bits(tonemap_f)], raylib.SHADER_UNIFORM_FLOAT)
+    raylib.set_shader_value(s, ts.loc_detail_level,
+        [std.f32.to_bits(detail_level)], raylib.SHADER_UNIFORM_FLOAT)
 }
 
 pub fn cleanup_terrain_shader(move ts: TerrainShader) needs { raylib.Backend } {
@@ -146,6 +151,17 @@ pub fn draw_sky_gradient(width: i32, height: i32, sun_t: f32) needs { raylib.Bac
     raylib.draw_rectangle_gradient_v(0, sixth * 3, width, sixth, c3, c4)
     raylib.draw_rectangle_gradient_v(0, sixth * 4, width, sixth, c4, c5)
     raylib.draw_rectangle_gradient_v(0, sixth * 5, width, height - sixth * 5, c5, c4)
+}
+
+pub const QUALITY_LOW: f32 = 0.0
+pub const QUALITY_MEDIUM: f32 = 1.0
+pub const QUALITY_HIGH: f32 = 2.0
+pub const QUALITY_COUNT: u64 = 3
+
+pub fn quality_name(level: f32) -> str {
+    if level > 1.5 { "High" }
+    else if level > 0.5 { "Medium" }
+    else { "Low" }
 }
 
 pub const RENDER_MODE_COUNT: u64 = 10

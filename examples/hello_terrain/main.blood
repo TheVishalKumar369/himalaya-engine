@@ -112,7 +112,8 @@ pub fn main() {
                 cam_pos, sun_dir, sun_color, ambient, fog_color,
                 0.0008, elev_min, elev_scale, vert_exag,
                 render_mode, time,
-                true, true, true
+                true, true, true,
+                himalaya_engine.QUALITY_HIGH
             )
 
             raylib.begin_drawing()

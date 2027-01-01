@@ -6,6 +6,23 @@ pub fn main() {
         let benchmark_mode = args.contains("--benchmark")
         let screenshot_mode = args.contains("--screenshot")
 
+        let quality_arg: f32 = himalaya_engine.QUALITY_HIGH
+        let preset_arg: i64 = -1
+        for i in 0..args.len() {
+            if args[i] == "--quality" && i + 1 < args.len() {
+                if args[i + 1] == "low" { quality_arg = himalaya_engine.QUALITY_LOW }
+                else if args[i + 1] == "medium" { quality_arg = himalaya_engine.QUALITY_MEDIUM }
+                else if args[i + 1] == "high" { quality_arg = himalaya_engine.QUALITY_HIGH }
+            }
+            if args[i] == "--preset" && i + 1 < args.len() {
+                let parsed = try { std.num.parse_i64(args[i + 1])? } catch {
+                    std.Malformed { .. } => { -1 }
+                    std.Overflow {} => { -1 }
+                }
+                preset_arg = parsed
+            }
+        }
+
         let config = himalaya_engine.default_config()
         let width = config.width
         let height = config.height
@@ -65,18 +82,49 @@ pub fn main() {
         let hgt_count = himalaya_engine.elevation_service_tile_count(elev_svc)
         raylib.trace_log(4, "Loaded $hgt_count native HGT tiles")
 
-        let ghandruk_x = himalaya_engine.geo_to_world_x(83.80, terrain_cfg)
-        let ghandruk_z = himalaya_engine.geo_to_world_z(28.38, terrain_cfg)
-        let start_y = himalaya_engine.elev_to_world_y(2200.0, terrain_cfg, 1.5)
+        let vert_exag: f32 = 1.5
+        let lighting_preset: u64 = 1
+
+        let start_lon: f64 = 83.80
+        let start_lat: f64 = 28.38
+        let start_elev: f32 = 2200.0
+        let start_yaw: f32 = -1.5708
+        let start_pitch: f32 = 0.12
+
+        if preset_arg >= 0 && preset_arg <= 5 {
+            let p = preset_arg
+            if p == 0 {
+                start_lon = 83.80; start_lat = 28.38; start_elev = 2200.0
+                start_yaw = -1.5708; start_pitch = 0.12; lighting_preset = 1
+            } else if p == 1 {
+                start_lon = 83.80; start_lat = 28.38; start_elev = 2200.0
+                start_yaw = -1.5708; start_pitch = 0.12; lighting_preset = 0
+            } else if p == 2 {
+                start_lon = 83.85; start_lat = 28.26; start_elev = 1200.0
+                start_yaw = -1.20; start_pitch = 0.05; lighting_preset = 0
+            } else if p == 3 {
+                start_lon = 83.88; start_lat = 28.42; start_elev = 3800.0
+                start_yaw = -2.00; start_pitch = 0.30; lighting_preset = 1
+            } else if p == 4 {
+                start_lon = 83.92; start_lat = 28.55; start_elev = 5500.0
+                start_yaw = -1.80; start_pitch = 0.10; lighting_preset = 1
+            } else if p == 5 {
+                start_lon = 83.78; start_lat = 28.35; start_elev = 3200.0
+                start_yaw = -1.20; start_pitch = -0.25; lighting_preset = 0
+            }
+        }
+
+        let cam_x = himalaya_engine.geo_to_world_x(start_lon, terrain_cfg)
+        let cam_z = himalaya_engine.geo_to_world_z(start_lat, terrain_cfg)
+        let cam_y = himalaya_engine.elev_to_world_y(start_elev, terrain_cfg, vert_exag)
 
         let cam = himalaya_engine.init_fly_camera(
-            ghandruk_x, start_y, ghandruk_z,
-            -1.5708, 0.12
+            cam_x, cam_y, cam_z,
+            start_yaw, start_pitch
         )
 
         let time: f32 = 0.0
         let sun_angle: f32 = 0.35
-        let vert_exag: f32 = 1.5
         let vert_exag_idx: u64 = 3
         let render_mode: u64 = 0
         let show_hud: bool = true
@@ -84,8 +132,8 @@ pub fn main() {
         let enable_snow: bool = true
         let enable_fog: bool = true
         let enable_tonemap: bool = true
-        let lighting_preset: u64 = 1
         let show_scientific: bool = false
+        let quality_level: f32 = quality_arg
 
         let pick_active: bool = false
         let pick_lat: f64 = 0.0
@@ -97,8 +145,10 @@ pub fn main() {
         let pick_native_valid: bool = false
 
         let frame: u64 = 0
-        let fps_sum: f64 = 0.0
-        let fps_count: u64 = 0
+        let warmup_frames: u64 = 120
+        let measure_frames: u64 = 1000
+        let frame_times: Vec<f32> = []
+        let bench_done: bool = false
 
         while !himalaya_engine.should_close() {
             let dt = himalaya_engine.get_dt()
@@ -129,6 +179,12 @@ pub fn main() {
             if raylib.is_key_pressed(raylib.KEY_TAB) { show_scientific = !show_scientific }
             if raylib.is_key_down(raylib.KEY_LEFT_BRACKET) { sun_angle -= dt * 0.5 }
             if raylib.is_key_down(raylib.KEY_RIGHT_BRACKET) { sun_angle += dt * 0.5 }
+
+            if raylib.is_key_pressed(raylib.KEY_Q) {
+                if quality_level > 1.5 { quality_level = himalaya_engine.QUALITY_MEDIUM }
+                else if quality_level > 0.5 { quality_level = himalaya_engine.QUALITY_LOW }
+                else { quality_level = himalaya_engine.QUALITY_HIGH }
+            }
 
             if raylib.is_mouse_button_pressed(raylib.MOUSE_BUTTON_LEFT) {
                 let cam_view = himalaya_engine.camera_view(cam)
@@ -201,7 +257,8 @@ pub fn main() {
                 elev_scale,
                 vert_exag,
                 render_mode, time,
-                enable_snow, enable_fog, enable_tonemap
+                enable_snow, enable_fog, enable_tonemap,
+                quality_level
             )
 
             raylib.begin_drawing()
@@ -225,7 +282,7 @@ pub fn main() {
                     cam_pos, terrain_cfg, source, meta, elev_svc,
                     vert_exag, render_mode, sun_t,
                     enable_snow, enable_fog, lighting_preset,
-                    show_scientific,
+                    show_scientific, quality_level,
                     pick_active, pick_lat, pick_lon,
                     pick_source_valid, pick_source_elev, pick_render_elev,
                     pick_native_valid, pick_native_elev
@@ -236,24 +293,94 @@ pub fn main() {
 
             frame += 1
 
-            if benchmark_mode && frame > 30 {
-                fps_sum += himalaya_engine.get_fps().to_f64()
-                fps_count += 1
-            }
-            if benchmark_mode && frame >= 330 {
-                let avg = fps_sum / fps_count.to_f64()
-                std.sys.Stdio.eprintln("BENCHMARK: $fps_count frames, avg $avg FPS")
-                break
+            if benchmark_mode && frame > warmup_frames && !bench_done {
+                frame_times.push(dt)
+                if frame_times.len() >= measure_frames {
+                    report_benchmark(mut frame_times, quality_level, width, height)
+                    bench_done = true
+                    break
+                }
             }
             if screenshot_mode && frame == 60 {
-                himalaya_engine.take_screenshot("captures/nepal_auto.png")
+                show_hud = false
             }
-            if screenshot_mode && frame >= 65 { break }
+            if screenshot_mode && frame == 62 {
+                let preset_str = if preset_arg >= 0 {
+                    let pi = preset_arg
+                    "captures/nepal_preset_${pi}.png"
+                } else {
+                    "captures/nepal_auto.png"
+                }
+                himalaya_engine.take_screenshot(preset_str)
+            }
+            if screenshot_mode && frame >= 67 { break }
         }
 
         himalaya_engine.cleanup_render_terrain(move render_terrain)
         himalaya_engine.cleanup_terrain_shader(move terrain_shader)
     }
+}
+
+priv fn report_benchmark(
+    mut times: Vec<f32>, quality_level: f32, width: i32, height: i32
+) needs { std.sys.Stdio } {
+    let n = times.len()
+    if n == 0 { return }
+
+    let sum: f64 = 0.0
+    let min_t: f32 = times[0]
+    let max_t: f32 = times[0]
+    for i in 0..n {
+        sum += times[i].to_f64()
+        if times[i] < min_t { min_t = times[i] }
+        if times[i] > max_t { max_t = times[i] }
+    }
+
+    for i in 1..n {
+        let key = times[i]
+        let j = i
+        while j > 0 && times[j - 1] > key {
+            times[j] = times[j - 1]
+            j -= 1
+        }
+        times[j] = key
+    }
+
+    let avg_fps = n.to_f64() / sum
+    let median_ms = times[n / 2].to_f64() * 1000.0
+    let p95_ms = times[n * 95 / 100].to_f64() * 1000.0
+    let p99_ms = times[n * 99 / 100].to_f64() * 1000.0
+    let min_ms = min_t.to_f64() * 1000.0
+    let max_ms = max_t.to_f64() * 1000.0
+
+    let low1_count = std.num.max(n / 100, 1)
+    let low1_sum: f64 = 0.0
+    let low1_start = n - low1_count
+    for i in low1_start..n {
+        low1_sum += times[i].to_f64()
+    }
+    let low1_fps = low1_count.to_f64() / low1_sum
+
+    let q_name = himalaya_engine.quality_name(quality_level)
+
+    let avg_s = std.text.fmt_f64_fixed_ties_even(avg_fps, 2)
+    let median_s = std.text.fmt_f64_fixed_ties_even(median_ms, 2)
+    let p95_s = std.text.fmt_f64_fixed_ties_even(p95_ms, 2)
+    let p99_s = std.text.fmt_f64_fixed_ties_even(p99_ms, 2)
+    let low1_s = std.text.fmt_f64_fixed_ties_even(low1_fps, 2)
+    let min_s = std.text.fmt_f64_fixed_ties_even(min_ms, 2)
+    let max_s = std.text.fmt_f64_fixed_ties_even(max_ms, 2)
+
+    std.sys.Stdio.eprintln("BENCHMARK: $n frames measured (120 warmup)")
+    std.sys.Stdio.eprintln("  Avg FPS:        $avg_s")
+    std.sys.Stdio.eprintln("  Median frame:   ${median_s}ms")
+    std.sys.Stdio.eprintln("  P95 frame:      ${p95_s}ms")
+    std.sys.Stdio.eprintln("  P99 frame:      ${p99_s}ms")
+    std.sys.Stdio.eprintln("  1% low FPS:     $low1_s")
+    std.sys.Stdio.eprintln("  Min frame:      ${min_s}ms")
+    std.sys.Stdio.eprintln("  Max frame:      ${max_s}ms")
+    std.sys.Stdio.eprintln("  Resolution:     ${width}x${height}")
+    std.sys.Stdio.eprintln("  Quality:        $q_name")
 }
 
 priv fn draw_hud(
@@ -266,6 +393,7 @@ priv fn draw_hud(
     vert_exag: f32, render_mode: u64, sun_t: f32,
     enable_snow: bool, enable_fog: bool,
     lighting_preset: u64, show_scientific: bool,
+    quality_level: f32,
     pick_active: bool, pick_lat: f64, pick_lon: f64,
     pick_source_valid: bool, pick_source_elev: f32, pick_render_elev: f32,
     pick_native_valid: bool, pick_native_elev: f64
@@ -315,10 +443,11 @@ priv fn draw_hud(
     raylib.draw_text(coord_str, 20, 111, 16, white)
 
     let mode_name = himalaya_engine.render_mode_name(render_mode)
+    let q_name = himalaya_engine.quality_name(quality_level)
     raylib.draw_text("Mode: $mode_name", 20, 133, 16, grey)
 
     let light_name = if lighting_preset == 0 { "Daylight" } else { "Sunrise" }
-    raylib.draw_text("Light: $light_name", 200, 133, 16, grey)
+    raylib.draw_text("Light: $light_name  Q: $q_name", 200, 133, 16, grey)
 
     let grid_sz = himalaya_engine.metadata_grid_size(meta)
     raylib.draw_text("Chunks: 16 | Grid: ${grid_sz}x${grid_sz} | SRTM 30m", 20, 155, 16, grey)
@@ -377,11 +506,11 @@ priv fn draw_hud(
     let help_col = raylib.Color { r: 180, g: 180, b: 180, a: 255 }
     raylib.draw_rectangle(10, height - 50, 1200, 45, help_bg)
     raylib.draw_text(
-        "WASD Move | Shift Run | E Exag | V Mode | N Snow | G Fog | L Light | [/] Sun | F8 Shot"
+        "WASD Move | Shift Run | E Exag | V Mode | N Snow | G Fog | L Light | Q Quality"
         20, height - 45, 14, help_col
     )
     raylib.draw_text(
-        "F1 HUD | F3 Wire | Tab Scientific | M Tonemap | Click Pick"
+        "F1 HUD | F3 Wire | Tab Scientific | M Tonemap | [/] Sun | F8 Shot | Click Pick"
         20, height - 28, 14, help_col
     )
 }
