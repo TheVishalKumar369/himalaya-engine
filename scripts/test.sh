@@ -90,6 +90,12 @@ echo "=== Stage 8: ENU conversion verification ==="
 run_check "ENU conversions (32 tests, 1049+ points)" "$PYPROJ_PYTHON" -m unittest test_enu_conversions -v
 
 echo ""
+echo "=== Stage 9: Measurement verification ==="
+run_check "Blood measurement tests (47 tests)" blood test engine/measurement_tests.blood
+run_check "Measurement vs pyproj (22 tests, 360+ pairs)" "$PYPROJ_PYTHON" -m unittest test_measurement -v
+run_check "Annapurna integration (6 tests)" "$PYPROJ_PYTHON" -m unittest test_annapurna_measurement -v
+
+echo ""
 echo "=========================================="
 echo " Results: $PASS/$TOTAL passed, $FAIL failed"
 echo "=========================================="
