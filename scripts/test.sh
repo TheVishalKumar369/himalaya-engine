@@ -79,15 +79,15 @@ rm -f readings.json
 
 echo ""
 echo "=== Stage 6: Blood native tests ==="
-run_check "Coordinate validation tests (44 tests)" blood test engine/coordinates_tests.blood
+run_check "Coordinate tests (107 tests)" blood test engine/coordinates_tests.blood
 
 echo ""
 echo "=== Stage 7: Coordinate conversion verification ==="
-run_check "Coordinate conversions (18 tests, 180 valid + 4 invalid)" "$PYPROJ_PYTHON" -m unittest test_coordinate_conversions -v
+run_check "Coordinate conversions (18 tests, 184 points)" "$PYPROJ_PYTHON" -m unittest test_coordinate_conversions -v
 
 echo ""
 echo "=== Stage 8: ENU conversion verification ==="
-run_check "ENU conversions (19 tests, 90 points)" "$PYPROJ_PYTHON" -m unittest test_enu_conversions -v
+run_check "ENU conversions (32 tests, 1049+ points)" "$PYPROJ_PYTHON" -m unittest test_enu_conversions -v
 
 echo ""
 echo "=========================================="

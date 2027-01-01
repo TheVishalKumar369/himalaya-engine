@@ -307,7 +307,7 @@ Independently verified against PROJ topocentric pipeline (pyproj 3.8.0, PROJ 9.8
 | File | Change |
 |------|--------|
 | `docs/PHASE_2_3_DESIGN.md` | Corrected: ULP calculation (0.93nm not 1.4nm), validation boundary (equator not poles), unconverged iteration policy, geoid seam qualification |
-| `engine/coordinates.blood` | New: ENUCoord, LocalFrame, 6 conversion functions, 4 checked variants, validate_enu, format_enu; Modified: ecef_to_geodetic_checked convergence verification via round-trip |
+| `engine/coordinates.blood` | New: ENUCoord, LocalFrame, 4 unchecked conversions, 4 checked conversions, 4 ENUCoord accessors, 4 LocalFrame functions, validate_enu, format_enu (18 functions, 2 types); Modified: ecef_to_geodetic_checked convergence verification via round-trip |
 | `engine/coordinates_tests.blood` | Added 49 ENU tests (total now 93): identity, axes, orthonormality, round-trips, curvature, antimeridian, polar, invalid inputs, multi-frame, Annapurna references |
 | `examples/coord_query/main.blood` | Extended with `--enu` mode for ENU conversion testing |
 | `test_enu_conversions.py` | New: 19 tests, 90 points verified against PROJ topocentric pipeline |
@@ -347,8 +347,8 @@ geodetic_to_enu_checked(lat, lon, h, frame) -> ENUCoord
 enu_to_geodetic_checked(e, n, u, frame) -> GeodeticCoord
 
 // Utilities
-validate_enu(c) -> CoordValidation
-format_enu(c) -> [256]u8
+validate_enu(east, north, up) -> CoordValidation
+format_enu(c: ENUCoord, decimals: u64) -> str
 ```
 
 ### Mathematical Implementation
@@ -366,8 +366,11 @@ R = [ -sin_lon,           cos_lon,          0        ]
 **Convergence verification**: `ecef_to_geodetic_checked()` round-trips the result
 back through `geodetic_to_ecef()` and fails if 3D distance exceeds 1m.
 
-**Polar policy**: `local_frame_checked` rejects |lat| > 89.99° where East/North
-directions degenerate. Unchecked `local_frame` allows all latitudes.
+**Polar policy**: `local_frame_checked` rejects |lat| > 89.99° where the choice
+of longitude (and thus East/North orientation) is geographically ambiguous.
+Unchecked `local_frame` allows all latitudes — the rotation matrix is
+mathematically valid everywhere, but at the poles East/North depend on the
+arbitrary longitude value.
 
 ### Verification Results (Phase 2.3B)
 
@@ -405,7 +408,7 @@ directions degenerate. Unchecked `local_frame` allows all latitudes.
 
 | Metric | Max | Mean |
 |---|---|---|
-| Latitude | 2.13×10⁻¹⁴° (~2.4 pm) | — |
+| Latitude | 2.13×10⁻¹⁴° (~2.4 nm) | — |
 | Longitude | 1.42×10⁻¹⁴° | — |
 | Height | 2.79×10⁻⁹ m (~2.8 nm) | — |
 
@@ -424,15 +427,73 @@ multiply-add operations.
 5. **Frame dependence**: Clarified different LocalFrames → different ENU
 6. **Curvature test values**: Corrected from "negligible" to -0.97mm at 0.001°
 
+## Phase 2.3C — Independent Numerical Validation (COMPLETE)
+
+### What Changed
+
+Implementation hardening and expanded validation. No new public API.
+
+| File | Change |
+|------|--------|
+| `engine/coordinates.blood` | Validation boundary upgraded from h > -b to exact evolute h > -M(φ); polar comments corrected (geographic ambiguity, not mathematical degeneration); enu_to_geodetic_checked routes through ecef_to_geodetic_checked; added meridional_radius function |
+| `engine/coordinates_tests.blood` | Added 14 polar boundary tests (107 total): ±89.98/89.99/89.990001/89.999/90 for checked API, unchecked pole validity, round-trip, frame-dependence |
+| `test_enu_conversions.py` | Expanded from 90 to 1,049 deterministic points (32 tests). Added: seeded sampling across 12 categories, mathematical invariants, full statistics with P95/P99, per-category breakdown |
+| `ACCURACY.md` | Updated ENU section with 1,049-point statistics, invariant table, corrected pm→nm |
+| `docs/PHASE_2_3_DESIGN.md` | Removed unsupported geoid undulation numbers, removed orphaned Lemoine reference |
+| `COORDINATE_DESIGN.md` | Corrected geoid/datum section wording |
+| `scripts/test.sh` | Updated test counts |
+| `SESSION_HANDOFF.md` | This update |
+
+### Verification Results (Phase 2.3C)
+
+| Stage | Result |
+|-------|--------|
+| Blood type check | PASS |
+| test_reference (9) | 9/9 PASS |
+| test_process_terrain (12) | 12/12 PASS |
+| test_validation (41) | 41/41 PASS |
+| test_scientific_evidence (22) | 22/22 PASS |
+| Build nepal_viewer | PASS |
+| Build hgt_query | PASS |
+| Build hello_terrain | PASS |
+| Build terrain_info | PASS |
+| Build coord_query | PASS |
+| Headless terrain (22) | 22/22 PASS |
+| HGT parity (16 readings) | 16/16 PASS |
+| Blood native tests (107) | 107/107 PASS |
+| Coordinate conversions (18 tests, 184 points) | 18/18 PASS |
+| ENU conversions (32 tests, 1049 points) | 32/32 PASS |
+| hello_terrain graphical smoke test | PASS (3s) |
+| **Total** | **15/15 stages + 1 graphical, 0 failures** |
+
+Pre-existing: 1 raylib i8080 test failure in raylib-blood dependency (not our code).
+
+### Key Numerical Results (1,049 points, pyproj 3.8.0, PROJ 9.8.1)
+
+| Metric | Max | Mean | P95 | P99 |
+|--------|-----|------|-----|-----|
+| Forward 3D | 11.2 nm | 0.95 nm | 3.76 nm | 9.32 nm |
+| RT latitude | 3.13e-13° (~35 nm) | 5.97e-15° | 2.13e-14° | 6.04e-14° |
+| RT height | 142 nm | 1.01 nm | 2.14 nm | 7.63 nm |
+| ECEF distance preservation | 3.73 nm | — | — | — |
+
+### Changes from Phase 2.3B
+
+1. **Validation boundary**: `h > -b` replaced with exact `h > -M(φ)` evolute boundary. M(φ) computation benchmarked at 1.2× N(φ) — not expensive.
+2. **Polar documentation**: Removed inaccurate "degenerate" claims. The rotation matrix is orthonormal at all latitudes (det = +1, orthogonality error < 1e-16). At the poles, East/North orientation is geographically ambiguous (depends on arbitrary longitude), not mathematically singular.
+3. **Convergence safety**: `enu_to_geodetic_checked` now routes through `ecef_to_geodetic_checked` to detect convergence/accuracy failures. The 1m round-trip threshold rejects only degenerate cases (near-axis p < 0.01m, extreme r > 10¹⁶m).
+4. **Unit correction**: 2.13e-14° ≈ 2.4 nm (not pm — factor 1000 error in Phase 2.3B report).
+5. **Geoid claims removed**: Removed unsupported Nepal undulation numbers (-25 to -42m, -28m Everest, ~5-10m seam estimate).
+6. **Test expansion**: 90 → 1,049 deterministic points; 19 → 32 Python tests; 93 → 107 Blood tests.
+
 ## Outstanding Technical Debt
 
 - hgt_query hardcodes N28E083 tile path
 - 15-parameter shader update function (should be a struct)
-- Validation boundary h > -b allows invalid altitudes near equator (~21km gap)
 
 ## Next Planned Milestone
 
-Phase 2.3C: ENU validation and distance functions.
+Phase 2.3D or Phase 2.4 (per human instruction).
 See `docs/V0_2_DEVELOPMENT_PLAN.md` for full plan.
 
 ## Do Not
@@ -442,4 +503,4 @@ See `docs/V0_2_DEVELOPMENT_PLAN.md` for full plan.
 - Use cloud services
 - Copy private game assets
 - Force-push
-- Begin Phase 2.3C without explicit instruction
+- Begin next phase without explicit instruction

@@ -635,29 +635,21 @@ SRTM). The relationship is:
 h_ellipsoidal = H_orthometric + N_geoid
 ```
 
-where N_geoid is the geoid undulation (negative in Nepal: the geoid
-surface lies below the WGS84 ellipsoid). In Nepal, N ranges from
-approximately −25 m to −42 m (values from EGM96; see Lemoine et al.
-1998).
+where N_geoid is the geoid undulation (positive where the geoid is above
+the ellipsoid, negative where below). The magnitude and sign of N varies
+by region; no specific values for Nepal are asserted here — they require
+lookup against a geoid model (e.g. EGM96, EGM2008) which has not been
+performed.
 
 **Consequences:**
-- An SRTM elevation of 8849 m (Everest) is orthometric. The
-  corresponding ellipsoidal height is approximately 8849 + (−28) ≈
-  8821 m (the geoid undulation at Everest is roughly −28 m).
-- Passing SRTM orthometric heights directly to `height_m` (which
-  expects ellipsoidal) introduces a systematic vertical offset of
-  25–42 m across Nepal. The sign means the engine would place the
-  terrain ~30 m too high relative to the ellipsoid.
-- For a single tile, this offset is nearly constant (~1 m variation
-  over 0.5°) and is absorbed into the vertical scale. For multi-tile
-  rendering with varying geoid undulation, adjacent tiles could show
-  vertical mismatches at seams. The magnitude depends on how geoid
-  evaluation is handled: if both tiles evaluate the geoid consistently
-  at shared boundary vertices (same model, same interpolation), the
-  mismatch may be eliminated entirely. The previously estimated ~5–10 m
-  figure is **unverified** — it was derived from the range of geoid
-  undulation across Nepal, not from actual seam measurements. The actual
-  seam behavior requires investigation during Phase 2.6/Phase D.
+- SRTM elevations are orthometric. Passing them directly to `height_m`
+  (which expects ellipsoidal) introduces a systematic vertical offset
+  equal to the local geoid undulation.
+- For a single tile, this offset is nearly constant and is absorbed
+  into the vertical scale. For multi-tile rendering, adjacent tiles
+  with different undulation offsets could show vertical mismatches at
+  seams. The magnitude depends on the geoid model and tile extent;
+  no estimate is given here without measurement.
 
 **Phase 2.3 does not address this.** The ENU system works correctly in
 the ellipsoidal domain. Geoid separation correction is deferred to
@@ -1256,9 +1248,7 @@ Karney, C.F.F., GeographicLib documentation, "Local cartesian coordinates."
 3. Torge, W. & Müller, J. (2012). Geodesy, 4th edition. De Gruyter. §4.2.
 4. Karney, C.F.F. (2011). "Geodesics on an ellipsoid of revolution."
    GeographicLib technical report.
-5. Lemoine, F.G. et al. (1998). "The Development of the Joint NASA GSFC
-   and NIMA Geopotential Model EGM96." NASA/TP-1998-206861.
-6. ESA Navipedia. "Transformations between ECEF and ENU coordinates."
+5. ESA Navipedia. "Transformations between ECEF and ENU coordinates."
    https://gssc.esa.int/navipedia/
 7. PROJ documentation. "Topocentric conversion."
    https://proj.org/operations/conversions/topocentric.html

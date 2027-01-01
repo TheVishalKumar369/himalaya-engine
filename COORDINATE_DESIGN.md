@@ -298,15 +298,14 @@ Required for Nepal-wide streaming but not needed for 0.5° tiles.
 
 ### Phase D: Datum Handling (future, for validation)
 
-The current engine assumes all elevations are on the EGM96 geoid (consistent
-with SRTM). If other elevation sources with different vertical datums are
-added, geoid separation values must be applied. This requires:
+SRTM elevations are orthometric (referenced to a geoid model). The engine's
+`height_m` is ellipsoidal (WGS84). If orthometric heights are used without
+correction, a systematic vertical offset equal to the local geoid undulation
+is introduced. Converting between the two requires a geoid model lookup
+(e.g. EGM96, EGM2008) and per-dataset datum metadata.
 
-- EGM96 geoid model (lookup table or spherical harmonic expansion)
-- Conversion between orthometric height (EGM96) and ellipsoidal height (WGS84)
-- Per-dataset datum metadata
-
-Not needed until non-SRTM elevation sources are integrated.
+Not needed until non-SRTM elevation sources are integrated or until the
+systematic ellipsoidal/orthometric offset must be corrected.
 
 ## Error Source Hierarchy (After Ellipsoidal Fix)
 

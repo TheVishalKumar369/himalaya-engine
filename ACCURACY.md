@@ -84,28 +84,38 @@ physical reality. Real-world accuracy depends on upstream data quality
 ## ENU Local Tangent Plane Accuracy
 
 Compiled Blood ENU conversions validated against PROJ topocentric pipeline
-(pyproj 3.8.0, PROJ 9.8.1). 90 test points across Nepal and global edge cases.
-See `test_enu_conversions.py`.
+(pyproj 3.8.0, PROJ 9.8.1). 1,049 deterministic test points across 12
+categories: Annapurna region, Nepal-wide, multiple origins, equatorial,
+southern hemisphere, antimeridian, near-polar, negative heights, high-
+altitude, tiny offsets, large separations, identity. See
+`test_enu_conversions.py`.
 
-### Forward (geodetic → ENU vs PROJ topocentric)
+### Forward (geodetic → ENU vs PROJ topocentric): 1,049 points
 
-| Metric | Max | Mean | RMS |
-|--------|-----|------|-----|
-| 3D position error | 4.17×10⁻⁹ m | 7.40×10⁻¹⁰ m | 1.10×10⁻⁹ m |
-| East component | 9.31×10⁻¹⁰ m | — | — |
-| North component | 3.73×10⁻⁹ m | — | — |
-| Up component | 1.88×10⁻⁹ m | — | — |
+| Metric | Max | Mean | RMS | P95 | P99 |
+|--------|-----|------|-----|-----|-----|
+| 3D error | 1.12×10⁻⁸ m | 9.54×10⁻¹⁰ m | 1.92×10⁻⁹ m | 3.76×10⁻⁹ m | 9.32×10⁻⁹ m |
+| East | 2.79×10⁻⁹ m | 1.65×10⁻¹⁰ m | 4.05×10⁻¹⁰ m | 9.31×10⁻¹⁰ m | 1.86×10⁻⁹ m |
+| North | 9.31×10⁻⁹ m | 5.74×10⁻¹⁰ m | 1.48×10⁻⁹ m | 3.03×10⁻⁹ m | 7.92×10⁻⁹ m |
+| Up | 9.31×10⁻⁹ m | 5.62×10⁻¹⁰ m | 1.16×10⁻⁹ m | 2.07×10⁻⁹ m | 4.66×10⁻⁹ m |
 
-The ~4 nm maximum difference is ECEF subtraction ULP noise propagated through
-the rotation matrix — consistent with the theoretical bound of ~2.5 nm × √3.
+Worst-case point: (-43.84°, -170.32°, h=-241m) with origin at (49.92°, 177.91°),
+category: negative ellipsoidal height.
 
-### Round-trip (geodetic → ENU → geodetic)
+The ~11 nm maximum 3D difference is ECEF subtraction and rotation ULP noise.
+High-altitude and negative-height points contribute the largest errors due to
+larger ECEF magnitudes.
 
-| Metric | Max | Mean |
-|--------|-----|------|
-| Latitude | 2.13×10⁻¹⁴° (~2.4 pm) | 6.20×10⁻¹⁵° |
-| Longitude | 1.42×10⁻¹⁴° | 4.93×10⁻¹⁶° |
-| Height | 2.79×10⁻⁹ m (~2.8 nm) | 5.42×10⁻¹⁰ m |
+### Round-trip (geodetic → ENU → geodetic): 1,049 points
+
+| Metric | Max | Mean | RMS | P95 | P99 |
+|--------|-----|------|-----|-----|-----|
+| Latitude | 3.13×10⁻¹³° (~35 nm) | 5.97×10⁻¹⁵° | 1.71×10⁻¹⁴° | 2.13×10⁻¹⁴° | 6.04×10⁻¹⁴° |
+| Longitude | 1.14×10⁻¹²° | 5.39×10⁻¹⁵° | 4.16×10⁻¹⁴° | 2.84×10⁻¹⁴° | 2.84×10⁻¹⁴° |
+| Height | 1.42×10⁻⁷ m | 1.01×10⁻⁹ m | 6.56×10⁻⁹ m | 2.14×10⁻⁹ m | 7.63×10⁻⁹ m |
+
+Worst-case latitude: high-altitude point (7.22°, 80.79°).
+Worst-case height: near-polar point (-89.98°, 165.26°).
 
 Round-trip precision is dominated by the Bowring inverse iteration (inherited
 from geodetic↔ECEF), not the ENU rotation which is exact to ULP.
@@ -114,7 +124,19 @@ from geodetic↔ECEF), not the ENU rotation which is exact to ULP.
 
 The ENU rotation matrix is orthonormal (R⁻¹ = Rᵀ, det R = +1). The Euclidean
 distance between a point and the origin is preserved under rotation. Empirically
-verified to < 1×10⁻⁶ m across all test points.
+verified: max error 3.73×10⁻⁹ m across 1,049 points.
+
+### Mathematical invariants verified
+
+| Invariant | Points tested | Result |
+|-----------|---------------|--------|
+| Origin maps to zero | 356 unique origins | All exact (0, 0, 0) |
+| ECEF distance preservation | 1,049 | Max err 3.73 nm |
+| Right-handedness (E × N · U > 0) | 3 origins | Confirmed |
+| Pure vertical displacement | 21 cases | Max E/N < 1e-6 m |
+| Curvature (horizontal → negative Up) | 8 displacements | Confirmed |
+| Multi-frame geodetic recovery | 8 frames | Max err < 1e-10° |
+| Forward/inverse consistency | 1,049 | Max lat 3.13e-13° |
 
 ### Earth curvature in ENU
 
