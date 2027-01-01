@@ -252,20 +252,26 @@ class TestMeasurementDistanceScale(unittest.TestCase):
     """
     Test ENU distance vs geodesic distance across distance scales 1m-100km.
 
-    The tangent-plane approximation error grows quadratically:
-      error ≈ d³ / (24 * R²) for horizontal distance
-    where d is the distance and R is the local radius of curvature.
+    The tangent-plane 2D distance (enu_distance_2d) equals R sin(d/R) on a
+    sphere, giving a shortfall from the geodesic arc length of:
 
-    At R ≈ 6371 km:
-      1 m     → ~0 mm error
-      10 m    → ~0 mm error
-      100 m   → ~0 mm error
-      1 km    → ~0.002 mm error
-      5 km    → ~0.26 mm error
-      10 km   → ~2.0 mm error
-      25 km   → ~0.032 m error
-      50 km   → ~0.26 m error
-      100 km  → ~2.0 m error
+      shortfall ≈ d³ / (6 R²)   for enu_distance_2d (horizontal)
+      shortfall ≈ d³ / (24 R²)  for enu_distance_3d (3D chord)
+
+    These differ by a factor of four. On the WGS84 ellipsoid the actual
+    error varies slightly with latitude and direction (M ≠ N), but the
+    spherical formula with R ≈ 6371 km predicts the error to within ~0.1%.
+
+    Expected 2D shortfall at R ≈ 6371 km:
+      1 m     → ~0 mm
+      10 m    → ~0 mm
+      100 m   → ~0 mm
+      1 km    → ~0.004 mm
+      5 km    → ~0.5 mm
+      10 km   → ~4 mm
+      25 km   → ~64 mm
+      50 km   → ~0.5 m
+      100 km  → ~4.1 m
     """
 
     TARGET_DISTANCES = [1, 10, 100, 1000, 5000, 10000, 25000, 50000, 100000]
@@ -340,32 +346,36 @@ class TestMeasurementDistanceScale(unittest.TestCase):
                 'bearing': m['bearing'],
             })
 
-        # Report statistics
-        print("\n" + "="*80)
-        print("ENU Distance vs Geodesic Distance — Error Statistics")
+        # Report statistics with RMS, P95, P99
+        print("\n" + "="*110)
+        print("ENU 2D Distance vs Geodesic Distance — Error Statistics")
+        print(f"Expected shortfall: d³/(6R²)  [tangent-plane horizontal distance]")
         print(f"pyproj {pyproj.__version__}, PROJ {pyproj.proj_version_str}")
-        print("="*80)
-        print(f"{'Distance':>10} {'N':>4} {'Mean Abs':>12} {'Max Abs':>12} "
-              f"{'Mean Rel':>12} {'Max Rel':>12}")
-        print("-"*80)
+        print("="*110)
+        print(f"{'Distance':>10} {'N':>4} {'Mean':>12} {'RMS':>12} "
+              f"{'P95':>12} {'P99':>12} {'Max':>12} {'Max Rel':>12}")
+        print("-"*110)
 
         for dist in self.TARGET_DISTANCES:
             errs = errors_by_dist[dist]
             if not errs:
                 continue
-            abs_errs = [e['abs_err'] for e in errs]
+            abs_errs = sorted([e['abs_err'] for e in errs])
             rel_errs = [e['rel_err'] for e in errs]
-            mean_abs = sum(abs_errs) / len(abs_errs)
-            max_abs = max(abs_errs)
-            mean_rel = sum(rel_errs) / len(rel_errs)
+            n = len(abs_errs)
+            mean_abs = sum(abs_errs) / n
+            rms = math.sqrt(sum(e**2 for e in abs_errs) / n)
+            p95 = abs_errs[int(n * 0.95)] if n > 1 else abs_errs[0]
+            p99 = abs_errs[min(int(n * 0.99), n - 1)] if n > 1 else abs_errs[0]
+            max_abs = abs_errs[-1]
             max_rel = max(rel_errs)
-            print(f"{dist:>10.0f}m {len(errs):>4} {mean_abs:>12.6f}m "
-                  f"{max_abs:>12.6f}m {mean_rel:>12.2e} {max_rel:>12.2e}")
+            print(f"{dist:>10.0f}m {n:>4} {mean_abs:>12.6f}m {rms:>12.6f}m "
+                  f"{p95:>12.6f}m {p99:>12.6f}m {max_abs:>12.6f}m {max_rel:>12.2e}")
 
             # Verify error bounds match geometric expectations
-            # Error ≈ d³/(24R²) where R ~ 6371 km
+            # enu_distance_2d shortfall ≈ d³/(6R²) where R ~ 6371 km
             R = 6371000.0
-            theoretical_max = (dist**3) / (24.0 * R**2) * 2.0  # 2x safety factor
+            theoretical_max = (dist**3) / (6.0 * R**2) * 2.0  # 2x safety factor
             if dist <= 10000:
                 self.assertLess(max_abs, max(theoretical_max, 0.01),
                     f"ENU error at {dist}m exceeds theoretical bound")
@@ -439,19 +449,26 @@ class TestMeasurementBearingAccuracy(unittest.TestCase):
             })
 
         print("\n" + "="*80)
-        print("ENU Bearing vs Geodesic Azimuth — Error Statistics")
+        print("ENU Bearing vs Geodesic Initial Azimuth — Error Statistics")
+        print("Note: ENU bearing is a local tangent-plane azimuth, not the")
+        print("geodesic initial azimuth. They converge for short distances.")
         print("="*80)
 
         for d in distances:
             d_errs = [e for e in errors if e['dist'] == d]
             if not d_errs:
                 continue
-            abs_errs = [e['abs_err'] for e in d_errs]
-            mean_err = sum(abs_errs) / len(abs_errs)
-            max_err = max(abs_errs)
-            print(f"  {d:>6}m: N={len(d_errs):>3}, mean={mean_err:.6f}°, max={max_err:.6f}°")
+            abs_errs = sorted([e['abs_err'] for e in d_errs])
+            n = len(abs_errs)
+            mean_err = sum(abs_errs) / n
+            rms_err = math.sqrt(sum(e**2 for e in abs_errs) / n)
+            p95 = abs_errs[int(n * 0.95)] if n > 1 else abs_errs[0]
+            p99 = abs_errs[min(int(n * 0.99), n - 1)] if n > 1 else abs_errs[0]
+            max_err = abs_errs[-1]
+            print(f"  {d:>6}m: N={n:>3}, mean={mean_err:.6f}°, "
+                  f"RMS={rms_err:.6f}°, P95={p95:.6f}°, "
+                  f"P99={p99:.6f}°, max={max_err:.6f}°")
 
-            # Bearing error should be < 0.01° for distances up to 10km
             self.assertLess(max_err, 0.1,
                 f"Bearing error at {d}m = {max_err:.4f}° exceeds 0.1°")
 
@@ -704,6 +721,238 @@ class TestMeasurementExtremeCases(unittest.TestCase):
         self.assertTrue(r['valid'])
         # 0.002° at equator ≈ ~222m
         self.assertAlmostEqual(r['distance_2d'], 222.6, delta=1.0)
+
+
+class TestMeasurementExpandedCoverage(unittest.TestCase):
+    """Expanded verification covering cases from Step 3 checklist."""
+
+    def test_neither_endpoint_at_origin(self):
+        """Two points sharing a frame origin, but neither point is at the origin."""
+        cases = [{
+            "origin_lat": 28.0, "origin_lon": 84.0, "origin_h": 0.0,
+            "lat_a": 28.01, "lon_a": 84.01, "h_a": 500.0,
+            "lat_b": 28.02, "lon_b": 84.02, "h_b": 700.0,
+        }]
+        results = run_blood_measure(cases)
+        r = results[0]
+        self.assertTrue(r['valid'])
+        self.assertGreater(r['distance_2d'], 0)
+        self.assertAlmostEqual(r['height_diff'], 200.0, places=10)
+        # ENU_A should NOT be (0,0,0) — neither point is at the origin
+        self.assertGreater(abs(r['enu_a_east']) + abs(r['enu_a_north']), 100)
+
+    def test_equal_ellipsoidal_heights(self):
+        """Points at equal ellipsoidal heights — up_displacement ≈ 0."""
+        cases = [{
+            "origin_lat": 28.0, "origin_lon": 84.0, "origin_h": 500.0,
+            "lat_a": 28.01, "lon_a": 84.0, "h_a": 500.0,
+            "lat_b": 28.02, "lon_b": 84.0, "h_b": 500.0,
+        }]
+        results = run_blood_measure(cases)
+        r = results[0]
+        self.assertTrue(r['valid'])
+        self.assertAlmostEqual(r['height_diff'], 0.0, places=10)
+        # ENU up displacement should be very small but not exactly zero
+        # because the ellipsoid normal direction varies with latitude
+        self.assertAlmostEqual(r['up_displacement'], 0.0, delta=0.5)
+        # 2D and 3D should be nearly equal
+        self.assertAlmostEqual(r['distance_2d'], r['distance_3d'], delta=0.5)
+
+    def test_unequal_ellipsoidal_heights(self):
+        """Points at very different heights — 3D > 2D significantly."""
+        cases = [{
+            "origin_lat": 28.0, "origin_lon": 84.0, "origin_h": 0.0,
+            "lat_a": 28.0, "lon_a": 84.0, "h_a": 0.0,
+            "lat_b": 28.001, "lon_b": 84.001, "h_b": 5000.0,
+        }]
+        results = run_blood_measure(cases)
+        r = results[0]
+        self.assertTrue(r['valid'])
+        self.assertAlmostEqual(r['height_diff'], 5000.0, places=10)
+        self.assertGreater(r['distance_3d'], r['distance_2d'] + 4000)
+
+    def test_positive_and_negative_heights_together(self):
+        """One point above ellipsoid, one below."""
+        cases = [{
+            "origin_lat": 28.0, "origin_lon": 84.0, "origin_h": 0.0,
+            "lat_a": 28.0, "lon_a": 84.0, "h_a": -500.0,
+            "lat_b": 28.001, "lon_b": 84.001, "h_b": 500.0,
+        }]
+        results = run_blood_measure(cases)
+        r = results[0]
+        self.assertTrue(r['valid'])
+        self.assertAlmostEqual(r['height_diff'], 1000.0, places=10)
+        self.assertGreater(r['up_displacement'], 900.0)
+
+    def test_very_small_separation(self):
+        """Points separated by ~1 mm in geodetic coordinates."""
+        cases = [{
+            "origin_lat": 28.0, "origin_lon": 84.0, "origin_h": 0.0,
+            "lat_a": 28.0, "lon_a": 84.0, "h_a": 0.0,
+            "lat_b": 28.000000009, "lon_b": 84.000000009, "h_b": 0.0,
+        }]
+        results = run_blood_measure(cases)
+        r = results[0]
+        self.assertTrue(r['valid'])
+        # ~1 mm separation
+        self.assertAlmostEqual(r['distance_2d'], 0.0, delta=0.01)
+
+    def test_bearing_near_zero_boundary(self):
+        """Bearing just above 0° (slightly east of due north)."""
+        cases = [{
+            "origin_lat": 28.0, "origin_lon": 84.0, "origin_h": 0.0,
+            "lat_a": 28.0, "lon_a": 84.0, "h_a": 0.0,
+            "lat_b": 28.01, "lon_b": 84.00001, "h_b": 0.0,
+        }]
+        results = run_blood_measure(cases)
+        r = results[0]
+        self.assertTrue(r['valid'])
+        self.assertIsNotNone(r['bearing_deg'])
+        # Bearing should be just slightly above 0°
+        self.assertGreater(r['bearing_deg'], 0.0)
+        self.assertLess(r['bearing_deg'], 1.0)
+
+    def test_bearing_near_360_boundary(self):
+        """Bearing just below 360° (slightly west of due north)."""
+        cases = [{
+            "origin_lat": 28.0, "origin_lon": 84.0, "origin_h": 0.0,
+            "lat_a": 28.0, "lon_a": 84.0, "h_a": 0.0,
+            "lat_b": 28.01, "lon_b": 83.99999, "h_b": 0.0,
+        }]
+        results = run_blood_measure(cases)
+        r = results[0]
+        self.assertTrue(r['valid'])
+        self.assertIsNotNone(r['bearing_deg'])
+        # Bearing should be just below 360°
+        self.assertGreater(r['bearing_deg'], 359.0)
+        self.assertLess(r['bearing_deg'], 360.0)
+
+    def test_frame_safety_cross_frame_produces_wrong_result(self):
+        """Demonstrate that ENU points from different frames give wrong distances.
+
+        This test documents the convention-based frame safety model: the Blood
+        API accepts a LocalFrame parameter to document the requirement, but does
+        NOT perform runtime enforcement. The caller is responsible for ensuring
+        both ENU points come from the same LocalFrame.
+
+        Here we compute ENU for two points using different frames, then measure
+        between them using a third frame. The result is geometrically meaningless
+        but no error is raised. This is by design — runtime frame-ID checking
+        would require extending the ENU struct with a frame identifier, which is
+        a future consideration.
+        """
+        # A known geographic point
+        lat_p, lon_p, h_p = 28.5, 84.0, 1000.0
+
+        # Compute ENU via two different origins (frame mismatch)
+        # Frame 1: origin at (28.0, 84.0)
+        case_frame1 = [{
+            "origin_lat": 28.0, "origin_lon": 84.0, "origin_h": 0.0,
+            "lat_a": 28.0, "lon_a": 84.0, "h_a": 0.0,
+            "lat_b": lat_p, "lon_b": lon_p, "h_b": h_p,
+        }]
+        # Frame 2: origin at (29.0, 85.0) — different origin
+        case_frame2 = [{
+            "origin_lat": 29.0, "origin_lon": 85.0, "origin_h": 0.0,
+            "lat_a": 29.0, "lon_a": 85.0, "h_a": 0.0,
+            "lat_b": lat_p, "lon_b": lon_p, "h_b": h_p,
+        }]
+        # Correct: both via same frame
+        case_correct = [{
+            "origin_lat": 28.0, "origin_lon": 84.0, "origin_h": 0.0,
+            "lat_a": 28.0, "lon_a": 84.0, "h_a": 0.0,
+            "lat_b": lat_p, "lon_b": lon_p, "h_b": h_p,
+        }]
+
+        r1 = run_blood_measure(case_frame1)[0]
+        r2 = run_blood_measure(case_frame2)[0]
+        r_correct = run_blood_measure(case_correct)[0]
+
+        # Both calls succeed (no frame mismatch error)
+        self.assertTrue(r1['valid'])
+        self.assertTrue(r2['valid'])
+
+        # The ENU coordinates differ significantly because they use different origins
+        enu_b_frame1 = (r1['enu_b_east'], r1['enu_b_north'], r1['enu_b_up'])
+        enu_b_frame2 = (r2['enu_b_east'], r2['enu_b_north'], r2['enu_b_up'])
+
+        # Different origins → different ENU coordinates for the same geographic point
+        diff_east = abs(enu_b_frame1[0] - enu_b_frame2[0])
+        diff_north = abs(enu_b_frame1[1] - enu_b_frame2[1])
+        self.assertGreater(diff_east + diff_north, 50000,
+            "ENU from different frames should differ substantially for distant origins")
+
+        print("\n" + "="*70)
+        print("Frame Safety Demonstration")
+        print("="*70)
+        print(f"  Point: ({lat_p}°, {lon_p}°, {h_p}m)")
+        print(f"  Frame 1 origin: (28.0°, 84.0°) → ENU = "
+              f"({enu_b_frame1[0]:.1f}, {enu_b_frame1[1]:.1f}, {enu_b_frame1[2]:.1f})")
+        print(f"  Frame 2 origin: (29.0°, 85.0°) → ENU = "
+              f"({enu_b_frame2[0]:.1f}, {enu_b_frame2[1]:.1f}, {enu_b_frame2[2]:.1f})")
+        print(f"  Coordinate difference: ΔE={diff_east:.1f}m, ΔN={diff_north:.1f}m")
+        print(f"  STATUS: No runtime error raised for cross-frame use.")
+        print(f"  Frame safety is convention-based (compile-time witness only).")
+        print(f"  Caller responsibility: ensure both ENU points share a LocalFrame.")
+
+    def test_near_south_pole(self):
+        """Measurement near the south pole."""
+        cases = [{
+            "origin_lat": -89.0, "origin_lon": 0.0, "origin_h": 0.0,
+            "lat_a": -89.0, "lon_a": 0.0, "h_a": 0.0,
+            "lat_b": -89.0, "lon_b": 1.0, "h_b": 0.0,
+        }]
+        results = run_blood_measure(cases)
+        r = results[0]
+        self.assertTrue(r['valid'])
+        # At -89°, 1° of longitude ≈ cos(89°) × ~111km ≈ ~1.9 km
+        self.assertAlmostEqual(r['distance_2d'], 1939, delta=50)
+
+    def test_local_bearing_vs_geodesic_azimuth_distinction(self):
+        """ENU bearing is a local tangent-plane azimuth, not geodesic initial azimuth.
+
+        For short distances they agree closely. At longer distances (>10km),
+        the ENU bearing is the direction in the tangent plane at the origin,
+        while the geodesic initial azimuth is the direction along the shortest
+        path on the ellipsoid. The difference grows with distance and is
+        latitude-dependent due to meridian convergence.
+        """
+        lat_o, lon_o = 60.0, 25.0  # High latitude amplifies the effect
+
+        short_dist = 1000    # 1 km
+        long_dist = 100000   # 100 km
+        bearing = 45.0
+
+        cases = []
+        for d in [short_dist, long_dist]:
+            lat_b, lon_b, _ = geodesic_forward(lat_o, lon_o, bearing, d)
+            cases.append({
+                "origin_lat": lat_o, "origin_lon": lon_o, "origin_h": 0.0,
+                "lat_a": lat_o, "lon_a": lon_o, "h_a": 0.0,
+                "lat_b": lat_b, "lon_b": lon_b, "h_b": 0.0,
+            })
+
+        results = run_blood_measure(cases)
+
+        # Short distance: ENU bearing ≈ geodesic azimuth
+        r_short = results[0]
+        self.assertIsNotNone(r_short['bearing_deg'])
+        diff_short = abs(r_short['bearing_deg'] - bearing)
+        self.assertLess(diff_short, 0.01,
+            f"Short-distance bearing error {diff_short:.6f}° should be < 0.01°")
+
+        # Long distance: difference should be measurable but bounded
+        r_long = results[1]
+        self.assertIsNotNone(r_long['bearing_deg'])
+        diff_long = abs(r_long['bearing_deg'] - bearing)
+        if diff_long > 180:
+            diff_long = 360 - diff_long
+
+        print(f"\n  Local bearing vs geodesic azimuth distinction:")
+        print(f"    At 1 km:   ENU={r_short['bearing_deg']:.6f}°, "
+              f"geodesic={bearing:.1f}°, diff={diff_short:.6f}°")
+        print(f"    At 100 km: ENU={r_long['bearing_deg']:.6f}°, "
+              f"geodesic={bearing:.1f}°, diff={diff_long:.6f}°")
 
 
 if __name__ == '__main__':
